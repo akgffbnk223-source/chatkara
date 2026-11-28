@@ -829,33 +829,30 @@
     </div>
   </div>
 
-  <!-- Google / Gmail OTP Sign-In Modal -->
+  <!-- Royal Google Sign-In & 6-Digit Gmail OTP Modal (Zero Unverified Bypass) -->
   <div class="modal-backdrop hidden" id="googleLoginModal">
-    <div class="modal-card">
+    <div class="modal-card royal-login-modal">
       <button type="button" class="close-drawer-btn modal-close" id="closeGoogleLoginBtn">✕</button>
       <div class="modal-head-center">
-        <div class="google-logo-circle">G</div>
-        <h2>Sign in with Google / Gmail OTP</h2>
-        <p class="muted">Apni Gmail ID aur OTP daalkar login karein — aapka Gmail naam, logo set hoga aur Royal Bill seedha aapke Gmail &amp; WhatsApp par jayega!</p>
+        <div class="royal-login-crest">👑</div>
+        <h2 style="margin:0.25rem 0;">Chatkaro Verified Sign In</h2>
+        <p class="muted small">Sirf asli <strong>Google Sign-In</strong> ya <strong>6-Digit Gmail OTP</strong> se verify karke login karein — Royal Bill aapke verified Gmail &amp; WhatsApp par jayega.</p>
       </div>
-      <div id="realGoogleBtnWrap" class="hidden" style="display:flex;justify-content:center;margin:1rem 0;"></div>
-      <div id="googleClientDivider" class="hidden" style="text-align:center;margin:0.4rem 0 0.8rem;"><small class="muted">— or Sign in with Gmail OTP —</small></div>
+      <div id="realGoogleBtnWrap" class="hidden" style="display:flex;justify-content:center;margin:0.9rem 0;"></div>
+      <div id="googleClientDivider" class="hidden" style="text-align:center;margin:0.4rem 0 0.75rem;"><small class="muted">— OR VERIFY VIA 6-DIGIT GMAIL OTP —</small></div>
       <form id="googleQuickForm" class="stack-form">
         <label>Full Name *</label>
         <input type="text" id="gNameInput" placeholder="e.g. Rahul Patel" required />
-        <label>Gmail Address (@gmail.com) *</label>
-        <input type="email" id="gEmailInput" placeholder="yourname@gmail.com" pattern="^[^\s@]+@(gmail|googlemail)\.com$" title="Please enter a valid @gmail.com email address" required />
-        <label>WhatsApp / Mobile No. *</label>
-        <input type="tel" id="gPhoneInput" placeholder="10-digit mobile number" required />
-        <div class="two-col">
-          <button type="button" class="btn btn-outline" id="sendGmailOtpBtn">📩 Send 6-Digit Gmail OTP</button>
-          <button type="submit" class="btn btn-primary" id="quickGmailSubmitBtn">Quick Gmail Login →</button>
-        </div>
-        <div id="otpVerifyBox" class="hidden" style="margin-top:0.5rem;padding:0.75rem;border:1.5px dashed var(--primary);border-radius:12px;">
-          <label>Enter 6-Digit OTP sent to your Gmail *</label>
-          <div class="promo-row" style="margin-top:0.3rem;">
-            <input type="text" id="gOtpInput" placeholder="6-digit OTP (e.g. 482910)" maxlength="6" inputmode="numeric" />
-            <button type="button" class="btn btn-primary" id="verifyGmailOtpBtn">Verify OTP ✓</button>
+        <label>Verified Gmail Address (@gmail.com) *</label>
+        <input type="email" id="gEmailInput" placeholder="yourname@gmail.com" pattern="^[^\s@]+@(gmail|googlemail)\.com$" title="Valid @gmail.com address required" required />
+        <label>Indian Mobile / WhatsApp (10 digits) *</label>
+        <input type="tel" id="gPhoneInput" placeholder="e.g. 9876543210 (6-9 se shuru)" pattern="^[6-9][0-9]{9}$" title="10-digit Indian mobile number required" required />
+        <button type="button" class="btn btn-primary btn-lg glow-btn" id="sendGmailOtpBtn" style="width:100%;">📩 Send 6-Digit Verification OTP to Gmail</button>
+        <div id="otpVerifyBox" class="hidden" style="margin-top:0.55rem;padding:0.85rem;border:1.5px solid #fbbf24;background:rgba(251,191,36,0.08);border-radius:14px;">
+          <label style="color:#fbbf24;font-weight:800;">Enter 6-Digit OTP from your Gmail *</label>
+          <div class="promo-row" style="margin-top:0.35rem;">
+            <input type="text" id="gOtpInput" placeholder="6-digit OTP" maxlength="6" inputmode="numeric" />
+            <button type="button" class="btn btn-primary" id="verifyGmailOtpBtn">Verify &amp; Sign In ✓</button>
           </div>
         </div>
       </form>

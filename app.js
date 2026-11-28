@@ -534,6 +534,21 @@
         }
       } catch {}
     });
+    es.addEventListener('late-alert', (ev) => {
+      try {
+        const a = JSON.parse(ev.data);
+        showToast(a.title || '⏰ Order ETA Late Alert!');
+        if (window.Notification && Notification.permission === 'granted') {
+          new Notification(a.title || '⏰ Late Order Alert', { body: a.message || '', icon: 'assets/app-icon-192.png' });
+        }
+      } catch {}
+    });
+    es.addEventListener('waiter-added-item', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        showToast(`➕ Waiter ${d.waiterName} added item (+₹${d.addedSum}) to #${d.orderId}`);
+      } catch {}
+    });
     es.onerror = () => {
       $('syncStatusBadge').textContent = '● Reconnecting...';
     };
@@ -1361,12 +1376,20 @@
   });
   $('closeGoogleLoginBtn').addEventListener('click', () => $('googleLoginModal').classList.add('hidden'));
 
+  function isValidIndianPhoneJS(raw) {
+    const d = String(raw || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+    return /^[6-9]\d{9}$/.test(d) && !/^(\d)\1{9}$/.test(d) && d !== '1234567890' && d !== '9876543210';
+  }
+
   $('sendGmailOtpBtn')?.addEventListener('click', async () => {
     const name = $('gNameInput').value.trim();
     const email = $('gEmailInput').value.trim().toLowerCase();
     const phone = $('gPhoneInput').value.trim();
     if (!email || !/^[^\s@]+@(gmail|googlemail)\.com$/i.test(email)) {
       return showToast('Please enter a valid @gmail.com email first!');
+    }
+    if (!isValidIndianPhoneJS(phone)) {
+      return showToast('Galat Mobile Number! Sahi 10-digit Indian mobile (6-9 se shuru) dalein.');
     }
     const btn = $('sendGmailOtpBtn');
     btn.disabled = true;
@@ -1409,7 +1432,11 @@
 
   $('googleQuickForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    performLogin({ name: $('gNameInput').value.trim(), email: $('gEmailInput').value.trim(), phone: $('gPhoneInput').value.trim() });
+    if (!$('otpVerifyBox')?.classList.contains('hidden') && $('gOtpInput')?.value.trim()) {
+      $('verifyGmailOtpBtn')?.click();
+    } else {
+      $('sendGmailOtpBtn')?.click();
+    }
   });
 
   function openProfileModal(defaultTab = 'profile') {
@@ -2183,8 +2210,8 @@
     }
     const phone = ($('custPhone')?.value || appState.user.phone || '').trim();
     const tableId = appState.orderType === 'dine-in' && $('custTableSelect')?.value ? Number($('custTableSelect').value) : null;
-    if (!phone) {
-      showToast('Please enter your mobile number.');
+    if (!isValidIndianPhoneJS(phone)) {
+      showToast('Galat Mobile Number! Sahi 10-digit Indian mobile (6-9 se shuru) dalein.');
       return $('custPhone')?.focus();
     }
 
@@ -2406,32 +2433,63 @@
       </div>`;
   }
 
+  function buildAssignedStaffCardHtml(order) {
+    const isDel = order.orderType === 'delivery' || order.orderType === 'parcel';
+    const staff = isDel ? order.driverProfile : order.assignedWaiter;
+    const sName = isDel ? (staff?.name || order.driverName || '') : (staff?.name || order.servedByWaiter || '');
+    const sPhone = isDel ? (staff?.phone || order.driverPhone || '') : (staff?.phone || order.waiterPhone || '');
+    if (!sName) return '';
+    const avatarSrc = staff?.avatarUrl || 'assets/app-icon-192.png';
+    return `
+      <div class="assigned-staff-card">
+        <img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(sName)}" class="assigned-staff-avatar" />
+        <div style="flex:1;min-width:150px;">
+          <strong style="font-size:0.88rem;">${isDel ? '🛵 Delivery Partner' : '🛎️ Your Waiter'}: ${escapeHtml(sName)}</strong>
+          <div class="small muted">${sPhone ? `📞 ${escapeHtml(sPhone)}` : ''}${isDel && staff?.vehicleNumber ? ` • 🏍️ ${escapeHtml(staff.vehicleType || 'Bike')} (${escapeHtml(staff.vehicleNumber)})` : ''}</div>
+        </div>
+        ${isDel && staff?.bikePhotoUrl ? `<a href="${escapeHtml(staff.bikePhotoUrl)}" target="_blank" rel="noopener"><img src="${escapeHtml(staff.bikePhotoUrl)}" alt="Rider Bike" class="assigned-bike-thumb" title="Bike Photo" /></a>` : ''}
+        ${sPhone ? `<a href="tel:${escapeHtml(sPhone)}" class="btn btn-outline btn-xs">📞 Call</a>` : ''}
+      </div>`;
+  }
+
   function refreshOrderModalTracking(order) {
     const trackBox = $('orderAmazonTrackingBox');
     if (!trackBox || !order) return;
-    if (order.orderType === 'delivery') {
-      trackBox.classList.remove('hidden');
-      trackBox.innerHTML = buildLiveDeliveryTrackerHtml(order);
-    } else if (order.status === 'served' && order.servedByWaiter) {
-      trackBox.classList.remove('hidden');
-      trackBox.innerHTML = `
-        <div class="amazon-track-card">
-          <div class="staff-rate-row">
-            <span class="small"><strong>🛎️ Served by ${escapeHtml(order.servedByWaiter)} — Rate Service:</strong></span>
-            <div style="display:flex;gap:0.25rem;">
-              ${[1, 2, 3, 4, 5]
-                .map(
-                  (n) =>
-                    `<button type="button" class="btn btn-xs ${Number(order.staffRatings?.waiterRating || 0) >= n ? 'btn-primary' : 'btn-outline'} rate-staff-btn" data-order-id="${escapeHtml(order.id)}" data-role="waiter" data-star="${n}">${n}★</button>`
-                )
-                .join('')}
-            </div>
-            ${order.staffRatings?.waiterRating ? `<small style="color:#4ade80;">Rated ${order.staffRatings.waiterRating}★ ✓</small>` : ''}
+    const isActive = order.status !== 'served' && order.status !== 'cancelled';
+    const waitGameHtml = isActive
+      ? `
+        <div class="wait-game-banner">
+          <div>
+            <strong>🎮 Khaana Taiyaar Ho Raha Hai — Tab Tak Game Khele!</strong>
+            <div class="small muted">High score banayein aur Promo Discount jeetein!</div>
           </div>
-        </div>`;
+          <button type="button" class="btn btn-primary btn-xs play-while-wait-btn">🎮 Play Mini Game →</button>
+        </div>`
+      : '';
+    const staffCard = buildAssignedStaffCardHtml(order);
+    const waiterExtrasHtml = Array.isArray(order.waiterAddLogs) && order.waiterAddLogs.length
+      ? `<div class="small" style="margin-top:0.45rem;color:#fbbf24;">➕ Waiter Added Extras: +₹${order.waiterAddLogs.reduce((s, l) => s + Number(l.addedSum || 0), 0)} (Total Bill Updated: ₹${order.total})</div>`
+      : '';
+
+    if (order.orderType === 'delivery' || order.orderType === 'parcel') {
+      trackBox.classList.remove('hidden');
+      trackBox.innerHTML = buildLiveDeliveryTrackerHtml(order) + staffCard + waiterExtrasHtml + waitGameHtml;
     } else {
-      trackBox.classList.add('hidden');
-      trackBox.innerHTML = '';
+      const rateWaiter = order.status === 'served' && (order.servedByWaiter || order.assignedWaiter?.name)
+        ? `
+          <div class="amazon-track-card">
+            <div class="staff-rate-row">
+              <span class="small"><strong>🛎️ Served by ${escapeHtml(order.servedByWaiter || order.assignedWaiter?.name)} — Rate Service:</strong></span>
+              <div style="display:flex;gap:0.25rem;">
+                ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="btn btn-xs ${Number(order.staffRatings?.waiterRating || 0) >= n ? 'btn-primary' : 'btn-outline'} rate-staff-btn" data-order-id="${escapeHtml(order.id)}" data-role="waiter" data-star="${n}">${n}★</button>`).join('')}
+              </div>
+              ${order.staffRatings?.waiterRating ? `<small style="color:#4ade80;">Rated ${order.staffRatings.waiterRating}★ ✓</small>` : ''}
+            </div>
+          </div>`
+        : '';
+      const combined = staffCard + waiterExtrasHtml + rateWaiter + waitGameHtml;
+      trackBox.classList.toggle('hidden', !combined.trim());
+      trackBox.innerHTML = combined;
     }
   }
 
@@ -2562,6 +2620,12 @@
   }
 
   document.addEventListener('click', async (e) => {
+    const waitPlay = e.target.closest('.play-while-wait-btn');
+    if (waitPlay) {
+      $('orderModal')?.classList.add('hidden');
+      $('game')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
     const rateBtn = e.target.closest('.rate-staff-btn');
     if (!rateBtn || !appState.user) return;
     try {
@@ -2845,7 +2909,6 @@
           <div class="live-order-top" style="margin-top:0.35rem;margin-bottom:0;">
             <span class="eta-countdown" data-order-eta="${escapeHtml(o.id)}">⏱️ ${formatEtaText(o)}</span>
             <span>
-              <strong>₹${o.total}</strong>
               ${canEdit ? `<button type="button" class="btn btn-outline btn-xs edit-my-order-btn" data-id="${escapeHtml(o.id)}">Edit / Cancel</button>` : ''}
             </span>
           </div>
@@ -4710,7 +4773,18 @@
               ${myEmail ? `<div>📧 <strong>Gmail:</strong> ${escapeHtml(myEmail)}</div>` : ''}
               ${prof?.address ? `<div>🏠 <strong>Address:</strong> ${escapeHtml(prof.address)}${prof.city ? ', ' + escapeHtml(prof.city) : ''}</div>` : ''}
               ${prof?.idProofNo ? `<div>🪪 <strong>ID Ref:</strong> ${escapeHtml(prof.idProofNo)}${prof.emergencyPhone ? ` • SOS: ${escapeHtml(prof.emergencyPhone)}` : ''}</div>` : ''}
-              ${prof?.vehicleNumber ? `<div>🛵 <strong>Vehicle:</strong> ${escapeHtml(prof.vehicleType || 'Bike')} (${escapeHtml(prof.vehicleNumber)})</div>` : ''}
+              ${prof?.vehicleNumber ? `<div>🛵 <strong>Vehicle:</strong> ${escapeHtml(prof.vehicleType || 'Bike')} (${escapeHtml(prof.vehicleNumber)})${prof.licenseNo ? ` • DL: ${escapeHtml(prof.licenseNo)}` : ''}</div>` : ''}
+              ${
+                prof && (prof.avatarUrl || prof.bikePhotoUrl)
+                  ? `<div style="display:flex;gap:0.45rem;align-items:center;flex-wrap:wrap;margin:0.2rem 0;">
+                      ${prof.avatarUrl ? `<a href="${escapeHtml(prof.avatarUrl)}" target="_blank" rel="noopener"><img src="${escapeHtml(prof.avatarUrl)}" alt="Staff Photo" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:1.5px solid #fbbf24;" /></a>` : ''}
+                      ${prof.bikePhotoUrl ? `<a href="${escapeHtml(prof.bikePhotoUrl)}" target="_blank" rel="noopener"><img src="${escapeHtml(prof.bikePhotoUrl)}" alt="Bike Photo" style="width:66px;height:46px;border-radius:8px;object-fit:cover;border:1.5px solid #16a34a;" /></a>` : ''}
+                      <span class="mini-pill" style="background:${(prof.approvalStatus || st.approvalStatus) === 'approved' ? '#16a34a' : (prof.approvalStatus || st.approvalStatus) === 'rejected' ? '#dc2626' : '#f59e0b'};color:#fff;">
+                        ${(prof.approvalStatus || st.approvalStatus) === 'approved' ? '✅ Approved' : (prof.approvalStatus || st.approvalStatus) === 'rejected' ? '❌ Rejected' : '⏳ Pending Approval'}
+                      </span>
+                    </div>`
+                  : ''
+              }
               ${
                 loc
                   ? `<div>📡 <strong>Live GPS:</strong> ${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)} • <a href="https://maps.google.com/?q=${loc.lat},${loc.lng}" target="_blank" rel="noopener" style="color:#ea580c;font-weight:700;">🗺️ View Live Location</a></div>`
@@ -4730,6 +4804,16 @@
             </div>
 
             <div style="display:flex;justify-content:center;gap:0.35rem;flex-wrap:wrap;margin-top:0.55rem;">
+              ${
+                myEmail && (prof?.approvalStatus || st.approvalStatus) !== 'approved'
+                  ? `<button type="button" class="btn btn-primary btn-xs adm-staff-approve-btn" style="background:#16a34a;border-color:#16a34a;" data-email="${escapeHtml(myEmail)}" data-status="approved">✅ Approve Done</button>`
+                  : ''
+              }
+              ${
+                myEmail && role === 'driver' && (prof?.approvalStatus || st.approvalStatus) === 'approved'
+                  ? `<button type="button" class="btn btn-outline btn-xs adm-staff-approve-btn" data-email="${escapeHtml(myEmail)}" data-status="rejected">🚫 Suspend</button>`
+                  : ''
+              }
               <button type="button" class="btn btn-primary btn-xs adm-staff-adj-btn" data-role="${role}" data-name="${escapeHtml(st.name)}" data-phone="${escapeHtml(prof?.phone || st.phone)}" data-delta="10">+10 Bonus</button>
               <button type="button" class="btn btn-danger btn-xs adm-staff-adj-btn" data-role="${role}" data-name="${escapeHtml(st.name)}" data-phone="${escapeHtml(prof?.phone || st.phone)}" data-delta="-10">-10 Penalty</button>
               <button type="button" class="btn btn-outline btn-xs adm-open-salary-btn" style="background:#16a34a;color:#fff;border-color:#16a34a;" data-role="${role}" data-name="${escapeHtml(st.name)}" data-email="${escapeHtml(myEmail)}" data-upi="${escapeHtml(prof?.upiId || '')}" data-qr="${escapeHtml(prof?.qrImgUrl || '')}" data-bank="${escapeHtml(prof?.bankAccountNo ? `${prof.bankName || ''} A/C ${prof.bankAccountNo} IFSC ${prof.bankIfsc || ''}` : '')}">💸 Pay Salary + SS</button>
@@ -4893,6 +4977,21 @@
         } catch (err) {
           showToast(err.message);
         }
+      });
+
+      $('adminTabStaff').querySelectorAll('.adm-staff-approve-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api('/api/admin/staff/approve', 'POST', {
+              email: btn.dataset.email,
+              approvalStatus: btn.dataset.status
+            }, pinHeaders);
+            showToast(btn.dataset.status === 'approved' ? '✅ Staff Approved — Now eligible for orders!' : '🚫 Staff suspended.');
+            refreshSalesAndRenderAdmin();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
       });
 
       $('adminTabStaff').querySelectorAll('.adm-staff-adj-btn').forEach((btn) => {

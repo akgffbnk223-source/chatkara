@@ -10,7 +10,7 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0b0f19; color: #f8fafc; min-height: 100vh; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: radial-gradient(circle at top right, #2e0d12, #0b0f19 55%); color: #f8fafc; min-height: 100vh; }
     .topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #991b1b, #dc2626); padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; box-shadow: 0 6px 20px rgba(0,0,0,0.4); }
     .topbar h1 { margin: 0; font-size: 1.02rem; }
     .topbar small { display: block; font-size: 0.72rem; opacity: 0.92; }
@@ -19,12 +19,14 @@
     .btn-green { background: #16a34a; color: #fff; }
     .btn-blue { background: #2563eb; color: #fff; }
     .btn-dark { background: #1e293b; color: #fff; border: 1px solid #334155; }
-    .btn-red { background: #dc2626; color: #fff; }
-    .wrap { max-width: 820px; margin: 0 auto; padding: 14px; }
-    .lock-card { max-width: 410px; margin: 36px auto; background: #111827; border: 1.5px solid #334155; border-radius: 22px; padding: 24px; text-align: center; }
+    .btn-red { background: linear-gradient(135deg, #dc2626, #ea580c); color: #fff; }
+    .wrap { max-width: 840px; margin: 0 auto; padding: 14px; }
+    .lock-card { max-width: 430px; margin: 28px auto; background: linear-gradient(165deg, rgba(30,41,59,0.92), rgba(15,23,42,0.96)); border: 1.5px solid rgba(251,191,36,0.5); border-radius: 26px; padding: 26px 22px; text-align: center; box-shadow: 0 22px 60px rgba(0,0,0,0.55); }
+    .login-crest { width: 66px; height: 66px; border-radius: 20px; background: linear-gradient(135deg, #dc2626, #fbbf24); display: grid; place-items: center; font-size: 2rem; margin: 0 auto 10px; box-shadow: 0 10px 25px rgba(220,38,38,0.45); }
     input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 0.92rem; margin: 5px 0; font-family: inherit; }
     label.flbl { display: block; text-align: left; font-size: 0.76rem; color: #94a3b8; font-weight: 700; margin-top: 6px; }
-    .ring-banner { background: linear-gradient(135deg, #dc2626, #ea580c); padding: 12px 14px; border-radius: 14px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; animation: pulseRing 1s infinite alternate; }
+    .ring-banner { background: linear-gradient(135deg, #dc2626, #ea580c); padding: 12px 14px; border-radius: 14px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; animation: pulseRing 1s infinite alternate; }
+    .late-banner { background: linear-gradient(135deg, #b91c1c, #f59e0b); color: #111; padding: 10px 14px; border-radius: 14px; font-weight: 900; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
     @keyframes pulseRing { from { transform: scale(1); } to { transform: scale(1.015); box-shadow: 0 0 24px rgba(239,68,68,0.65); } }
     .alert-onboard { background: #422006; border: 1.5px solid #f59e0b; border-radius: 14px; padding: 10px 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.84rem; }
     .call-card, .card { background: #111827; border: 1.5px solid #334155; border-radius: 18px; padding: 13px; margin-bottom: 12px; }
@@ -44,7 +46,7 @@
     .score-stat strong { display: block; font-size: 1.08rem; color: #16a34a; }
     .lb-row { background: #111827; border: 1px solid #334155; border-radius: 14px; padding: 11px 13px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .lb-row.me { border-color: #fbbf24; background: #1c1917; }
-    .tables-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 14px; }
+    .tables-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 8px; margin-bottom: 14px; }
     .t-tile { background: #111827; border: 1.5px solid #334155; border-radius: 14px; padding: 10px; text-align: center; }
     .t-tile.occupied { border-color: #ef4444; background: #1f1215; }
     .t-tile.available { border-color: #22c55e; }
@@ -53,6 +55,8 @@
     .chat-bubble { padding: 8px 12px; border-radius: 12px; font-size: 0.85rem; }
     .chat-bubble.cust { background: #1e293b; border-left: 3px solid #fbbf24; }
     .chat-bubble.waiter { background: #7f1d1d; border-right: 3px solid #22c55e; text-align: right; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.82); z-index: 60; display: grid; place-items: center; padding: 14px; }
+    .modal-box { background: #111827; border: 1.5px solid #fbbf24; border-radius: 20px; padding: 18px; max-width: 420px; width: 100%; position: relative; max-height: 92vh; overflow-y: auto; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     @media (max-width: 540px) { .two-col { grid-template-columns: 1fr; } }
     .hidden { display: none !important; }
@@ -62,7 +66,7 @@
   <header class="topbar">
     <div>
       <h1>🛎️ Chatkaro Waiter Pro App</h1>
-      <small id="statusTxt">Gmail Verified • Table Bells • Salary &amp; Score</small>
+      <small id="statusTxt">Google &amp; OTP Verified • Table Bells • Salary &amp; Score</small>
     </div>
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
       <span id="waiterRankBadge" class="rank-pill hidden"></span>
@@ -73,27 +77,26 @@
   </header>
 
   <main class="wrap">
-    <!-- Pure Gmail Sign In (No Staff PIN Needed!) -->
+    <!-- Pure Google OAuth OR 6-Digit Gmail OTP Login (Zero Unverified Manual Bypass) -->
     <div class="lock-card" id="lockCard">
-      <div style="font-size:2.4rem;">🛎️</div>
-      <h2 style="margin:6px 0;">Waiter Sign In with Gmail</h2>
-      <p style="color:#94a3b8;font-size:0.84rem;margin:0 0 10px;">Sirf apni Gmail ID se login karein — profile, mobile, UPI/QR aur salary sab yahin milega!</p>
+      <div class="login-crest">👑</div>
+      <h2 style="margin:4px 0;">Waiter Pro Sign In</h2>
+      <p style="color:#94a3b8;font-size:0.84rem;margin:0 0 12px;">Sirf verified <strong>Google Sign-In</strong> ya <strong>6-Digit Gmail OTP</strong> se login karein — fake login band hai.</p>
       <div id="wGoogleBtnWrap" class="hidden" style="display:flex;justify-content:center;margin:10px 0;"></div>
+      <div id="wGoogleDiv" class="hidden" style="font-size:0.74rem;color:#64748b;margin-bottom:8px;">— OR VERIFY VIA 6-DIGIT GMAIL OTP —</div>
       <form id="loginForm">
-        <label class="flbl">Full Name *</label>
+        <label class="flbl">Your Full Name *</label>
         <input type="text" id="gNameInput" placeholder="e.g. Suresh Parmar" required />
-        <label class="flbl">Gmail Address (@gmail.com) *</label>
+        <label class="flbl">Verified Gmail Address (@gmail.com) *</label>
         <input type="email" id="gEmailInput" placeholder="yourname@gmail.com" pattern="^[^\s@]+@(gmail|googlemail)\.com$" required />
-        <div class="two-col" style="margin-top:8px;">
-          <button type="button" class="btn btn-dark" id="sendOtpBtn" style="justify-content:center;">📩 Send Gmail OTP</button>
-          <button type="submit" class="btn btn-red" style="justify-content:center;">Quick Gmail Login →</button>
-        </div>
-        <div id="otpBox" class="hidden" style="margin-top:10px;padding:10px;border:1.5px dashed #fbbf24;border-radius:12px;">
+        <button type="submit" class="btn btn-red" id="sendOtpBtn" style="width:100%;justify-content:center;margin-top:8px;">📩 Send 6-Digit OTP to Gmail</button>
+        <div id="otpBox" class="hidden" style="margin-top:10px;padding:12px;border:1.5px solid #fbbf24;background:rgba(251,191,36,0.08);border-radius:14px;">
+          <label class="flbl" style="margin-top:0;color:#fbbf24;">Enter 6-Digit OTP sent to Gmail *</label>
           <input type="text" id="gOtpInput" placeholder="6-Digit OTP" maxlength="6" inputmode="numeric" />
-          <button type="button" class="btn btn-green" id="verifyOtpBtn" style="width:100%;justify-content:center;">Verify Gmail OTP ✓</button>
+          <button type="button" class="btn btn-green" id="verifyOtpBtn" style="width:100%;justify-content:center;margin-top:4px;">Verify OTP &amp; Enter Waiter App ✓</button>
         </div>
       </form>
-      <p id="errMsg" style="color:#f87171;font-size:0.82rem;"></p>
+      <p id="errMsg" style="color:#f87171;font-size:0.82rem;margin-top:8px;"></p>
     </div>
 
     <div id="appBody" class="hidden">
@@ -101,9 +104,13 @@
         <span id="ringBannerText">🔔 TABLE CALLING!</span>
         <button type="button" class="btn btn-gold" id="muteBellOnceBtn">🔕 Silence Bell</button>
       </div>
+      <div id="lateAlertBanner" class="late-banner hidden">
+        <span id="lateAlertText">⏰ LATE ORDER ALERT!</span>
+        <button type="button" class="btn btn-dark" id="dismissLateBtn">OK ✓</button>
+      </div>
 
       <div id="onboardBanner" class="alert-onboard hidden">
-        <span>⚠️ <strong>Apni Details Poori Karein:</strong> Mobile number, Address, ID, UPI ID / QR aur Bank Account add karein taaki Owner aapko Salary bhej sake!</span>
+        <span>⚠️ <strong>Apni Photo, Valid 10-Digit Mobile, Address &amp; Salary UPI/QR Save Karein</strong> — Customer ko aapka naam &amp; photo dikhega!</span>
         <button type="button" class="btn btn-gold" id="goProfileOnboardBtn">Complete Profile →</button>
       </div>
 
@@ -128,29 +135,17 @@
           <strong>📝 Take Quick Table Order (KOT)</strong>
           <form id="waiterTakeOrderForm" style="margin-top:8px;">
             <div class="two-col">
-              <div>
-                <label class="flbl">Table *</label>
-                <select id="kotTableSel"></select>
-              </div>
-              <div>
-                <label class="flbl">Guest Name / Phone</label>
-                <input type="text" id="kotGuestName" placeholder="Table Guest / Mobile" />
-              </div>
+              <div><label class="flbl">Table *</label><select id="kotTableSel"></select></div>
+              <div><label class="flbl">Guest Name / Phone</label><input type="text" id="kotGuestName" placeholder="Table Guest" /></div>
             </div>
             <div class="two-col">
-              <div>
-                <label class="flbl">Select Dish *</label>
-                <select id="kotDishSel"></select>
-              </div>
-              <div>
-                <label class="flbl">Quantity</label>
-                <input type="number" id="kotQty" value="1" min="1" max="20" />
-              </div>
+              <div><label class="flbl">Select Dish *</label><select id="kotDishSel"></select></div>
+              <div><label class="flbl">Quantity</label><input type="number" id="kotQty" value="1" min="1" max="20" /></div>
             </div>
             <button type="submit" class="btn btn-green" style="width:100%;justify-content:center;margin-top:6px;">🍽️ Place Table Order &amp; Link to My Sales</button>
           </form>
         </div>
-        <h3 style="margin:10px 0 8px;">🍲 Dine-In / Parcel Orders — Mark Served to Earn Score &amp; Sales</h3>
+        <h3 style="margin:10px 0 8px;">🍲 All Customer Table Orders — Accept, Add Extras (+₹) &amp; Serve</h3>
         <div id="waiterOrdersList"></div>
       </div>
 
@@ -166,40 +161,41 @@
         </div>
       </div>
 
-      <div id="wPaneRank" class="hidden">
-        <div id="waiterRankPanel"></div>
-      </div>
-
-      <div id="wPaneSalary" class="hidden">
-        <div id="waiterSalaryPanel"></div>
-      </div>
+      <div id="wPaneRank" class="hidden"><div id="waiterRankPanel"></div></div>
+      <div id="wPaneSalary" class="hidden"><div id="waiterSalaryPanel"></div></div>
 
       <div id="wPaneProfile" class="hidden">
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-            <strong>👤 Waiter Profile, Duty GPS &amp; Salary Bank / UPI QR</strong>
+            <strong>👤 Waiter Profile, Photo, Duty GPS &amp; Salary UPI/Bank (No Bike Needed)</strong>
             <button type="button" class="btn btn-green" id="wToggleGpsBtn">📍 Start Duty GPS</button>
           </div>
-          <small id="wGpsStatus" style="display:block;color:#94a3b8;margin-bottom:8px;">Duty GPS ON karne par Admin Panel me aapki live duty location dikhegi.</small>
+          <small id="wGpsStatus" style="display:block;color:#94a3b8;margin-bottom:8px;">Duty GPS ON karne par Admin Panel me aapki live location dikhegi.</small>
           <form id="wProfileForm">
+            <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;flex-wrap:wrap;">
+              <img id="wpAvPreview" src="assets/app-icon-192.png" alt="Waiter Photo" style="width:62px;height:62px;border-radius:50%;object-fit:cover;border:2px solid #fbbf24;" />
+              <label class="btn btn-gold" style="cursor:pointer;">🤳 Upload Your Photo (Customer Ko Dikhega)
+                <input type="file" id="wpAvFile" accept="image/*" capture="user" hidden />
+              </label>
+            </div>
             <div class="two-col">
               <div><label class="flbl">Full Name *</label><input type="text" id="wpName" required /></div>
-              <div><label class="flbl">Mobile Number *</label><input type="tel" id="wpPhone" placeholder="10-digit WhatsApp/Call No." required /></div>
-              <div><label class="flbl">Emergency Mobile</label><input type="tel" id="wpEmergency" placeholder="Family / SOS Phone" /></div>
-              <div><label class="flbl">ID / Aadhar Last-4 Ref</label><input type="text" id="wpIdRef" placeholder="e.g. AADHAR-4512" /></div>
+              <div><label class="flbl">Valid 10-Digit Mobile (6-9 se shuru) *</label><input type="tel" id="wpPhone" placeholder="e.g. 9876543210" pattern="^[6-9][0-9]{9}$" required /></div>
+              <div><label class="flbl">Emergency Mobile (10-digit)</label><input type="tel" id="wpEmergency" placeholder="Family Phone" /></div>
+              <div><label class="flbl">ID / Aadhar Last-4 Ref</label><input type="text" id="wpIdRef" placeholder="AADHAR-4512" /></div>
               <div><label class="flbl">Full Address / Village *</label><input type="text" id="wpAddress" placeholder="Talala / Area / Home" required /></div>
-              <div><label class="flbl">Expected Salary (₹/Month)</label><input type="number" id="wpSalary" placeholder="e.g. 12000" /></div>
+              <div><label class="flbl">Expected Salary (₹/Month)</label><input type="number" id="wpSalary" placeholder="12000" /></div>
             </div>
             <hr style="border-color:#334155;margin:12px 0;" />
-            <strong>💳 Salary Payment Account (UPI + QR + Bank Details for Owner)</strong>
+            <strong>💳 Salary Payment Account (UPI + QR + Bank Details)</strong>
             <div class="two-col">
-              <div><label class="flbl">Your UPI ID (PhonePe / GPay)</label><input type="text" id="wpUpi" placeholder="e.g. suresh@ybl" /></div>
+              <div><label class="flbl">UPI ID (name@ybl)</label><input type="text" id="wpUpi" placeholder="suresh@ybl" /></div>
               <div><label class="flbl">Bank Holder Name</label><input type="text" id="wpBankHolder" placeholder="Account Holder Name" /></div>
-              <div><label class="flbl">Bank Account Number</label><input type="text" id="wpBankAcc" placeholder="Bank A/C No." /></div>
-              <div><label class="flbl">IFSC Code &amp; Bank Name</label><input type="text" id="wpBankIfsc" placeholder="SBIN0001234" /></div>
+              <div><label class="flbl">Bank Account Number (9-18 digits)</label><input type="text" id="wpBankAcc" placeholder="Bank A/C No." /></div>
+              <div><label class="flbl">IFSC Code (e.g. SBIN0001234)</label><input type="text" id="wpBankIfsc" placeholder="SBIN0001234" /></div>
             </div>
             <label class="flbl">Bank Name</label>
-            <input type="text" id="wpBankName" placeholder="State Bank / HDFC / BOB..." />
+            <input type="text" id="wpBankName" placeholder="State Bank / HDFC / BOB" />
             <div style="margin-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <label class="btn btn-gold" style="cursor:pointer;">📷 Upload Your UPI Payment QR
                 <input type="file" id="wpQrFile" accept="image/*" hidden />
@@ -207,7 +203,7 @@
               <img id="wpQrPreview" src="" alt="" class="hidden" style="width:74px;height:74px;object-fit:contain;border-radius:10px;background:#fff;padding:3px;" />
             </div>
             <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-              <button type="submit" class="btn btn-green" style="flex:1;justify-content:center;">💾 Save Full Profile &amp; UPI QR</button>
+              <button type="submit" class="btn btn-green" style="flex:1;justify-content:center;">💾 Save Profile &amp; UPI QR</button>
               <button type="button" class="btn btn-dark" id="wSignOutBtn">🚪 Sign Out</button>
             </div>
           </form>
@@ -215,6 +211,26 @@
       </div>
     </div>
   </main>
+
+  <!-- Add Extra Item / Payment Modal on Running Customer Order -->
+  <div class="modal-bg hidden" id="wAddModal">
+    <div class="modal-box">
+      <button type="button" id="closeWAddBtn" style="position:absolute;top:12px;right:12px;border:none;background:#334155;color:#fff;border-radius:999px;width:30px;height:30px;cursor:pointer;">✕</button>
+      <h3 style="margin:0 0 6px;">➕ Add Extra Item &amp; Update Bill</h3>
+      <small id="wAddMeta" style="color:#fbbf24;display:block;margin-bottom:8px;"></small>
+      <form id="wAddForm">
+        <label class="flbl">Menu se Dish chunein (optional)</label>
+        <select id="wAddDishSel"></select>
+        <label class="flbl">Ya Custom Item Name (e.g. Butter Roti / Papad / Water) *</label>
+        <input type="text" id="wAddName" required />
+        <div class="two-col">
+          <div><label class="flbl">Price (₹) *</label><input type="number" id="wAddPrice" min="1" required /></div>
+          <div><label class="flbl">Qty *</label><input type="number" id="wAddQty" value="1" min="1" max="20" required /></div>
+        </div>
+        <button type="submit" class="btn btn-green" style="width:100%;justify-content:center;margin-top:8px;">➕ Add to Order &amp; Add Payment (+₹)</button>
+      </form>
+    </div>
+  </div>
 
   <script>
     (function () {
@@ -228,14 +244,24 @@
       let waiterPhone = staffProfile?.phone || localStorage.getItem('chatkaro_waiter_phone') || '';
       let activeTab = 'bells';
       let audioCtx = null;
-      let soundEnabled = false;
+      let soundEnabled = true;
       let bellTimer = null;
       let gpsWatchId = null;
       let qrPendingDataUrl = '';
+      let avPendingDataUrl = '';
+      let addTargetOrderId = '';
       let state = { settings: {}, menu: [], tables: [], waiterCalls: [], waiterChats: [], orders: [], staffLeaderboard: { waiters: [], drivers: [] } };
 
       function esc(s) { return String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
-
+      function isValidIndianPhone(raw) {
+        const d = String(raw || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+        return /^[6-9]\d{9}$/.test(d) && !/^(\d)\1{9}$/.test(d) && d !== '1234567890' && d !== '9876543210';
+      }
+      function notifyPhone(title, body) {
+        if (window.Notification && Notification.permission === 'granted') {
+          try { new Notification(title, { body, icon: 'assets/app-icon-192.png' }); } catch {}
+        }
+      }
       function compressImg(file) {
         return new Promise((resolve) => {
           const r = new FileReader();
@@ -277,11 +303,13 @@
       }
 
       $('soundBtn').addEventListener('click', () => {
-        soundEnabled = true;
-        $('soundBtn').textContent = '🔔 Bell ON ✓';
-        $('soundBtn').className = 'btn btn-green';
-        playRestaurantBell();
+        soundEnabled = !soundEnabled;
+        $('soundBtn').textContent = soundEnabled ? '🔔 Bell ON ✓' : '🔕 Bell OFF';
+        $('soundBtn').className = soundEnabled ? 'btn btn-green' : 'btn btn-dark';
+        if (window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+        if (soundEnabled) playRestaurantBell();
       });
+      $('dismissLateBtn').addEventListener('click', () => $('lateAlertBanner').classList.add('hidden'));
 
       function checkBellLoop() {
         const ringing = (state.waiterCalls || []).filter((c) => c.status === 'ringing');
@@ -309,8 +337,9 @@
         $('wpBankAcc').value = p.bankAccountNo || '';
         $('wpBankIfsc').value = p.bankIfsc || '';
         $('wpBankName').value = p.bankName || '';
+        if (p.avatarUrl) $('wpAvPreview').src = p.avatarUrl;
         if (p.qrImgUrl) { $('wpQrPreview').src = p.qrImgUrl; $('wpQrPreview').classList.remove('hidden'); }
-        const needsDetails = !p.phone || !p.address || (!p.upiId && !p.qrImgUrl && !p.bankAccountNo);
+        const needsDetails = !isValidIndianPhone(p.phone) || !p.address || !p.avatarUrl;
         $('onboardBanner').classList.toggle('hidden', !needsDetails);
       }
 
@@ -332,7 +361,6 @@
             </div>
           </div>`).join('') : '<p style="color:#94a3b8;">No table calls right now.</p>';
 
-        // Tables & KOT
         const tables = state.tables || [];
         $('waiterTablesGrid').innerHTML = tables.map((t) => `
           <div class="t-tile ${esc(t.status)}">
@@ -346,26 +374,32 @@
         }
         const menu = (state.menu || []).filter((m) => m.available !== false);
         if (menu.length && !$('kotDishSel').options.length) {
-          $('kotDishSel').innerHTML = menu.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} — ₹${m.price}</option>`).join('');
+          const opts = menu.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} — ₹${m.price}</option>`).join('');
+          $('kotDishSel').innerHTML = opts;
+          $('wAddDishSel').innerHTML = '<option value="">-- Custom Item --</option>' + opts;
         }
 
-        const dineOrders = (state.orders || []).filter((o) => !o.isFake && o.orderType !== 'delivery' && o.status !== 'cancelled').slice(0, 30);
+        const dineOrders = (state.orders || []).filter((o) => !o.isFake && o.orderType !== 'delivery' && o.status !== 'cancelled').slice(0, 35);
         $('waiterOrdersList').innerHTML = dineOrders.length
-          ? dineOrders.map((o) => `
-              <div class="call-card ${o.status === 'served' ? 'served' : ''}">
+          ? dineOrders.map((o) => {
+              const isLate = o.status !== 'served' && o.etaEndsAt && Date.now() > o.etaEndsAt;
+              return `
+              <div class="call-card ${o.status === 'served' ? 'served' : ''}" style="${isLate ? 'border-color:#ef4444;background:#2a0f14;' : ''}">
                 <div class="call-info">
-                  <strong>#${esc(o.id)} • ${o.tableId ? 'Table ' + o.tableId : esc((o.orderType || 'dine-in').toUpperCase())} • ${esc(o.customerName)}</strong>
-                  <div style="color:#fbbf24;font-weight:800;font-size:0.88rem;">₹${o.total} (${esc((o.paymentMethod || 'cod').toUpperCase())})</div>
-                  <div style="font-size:0.82rem;color:#cbd5e1;">${(o.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(', ')}</div>
-                  <small style="color:#94a3b8;">Status: ${esc(o.status.toUpperCase())}${o.servedByWaiter ? ` • Waiter: ${esc(o.servedByWaiter)}` : ''}</small>
+                  <strong>#${esc(o.id)} • ${o.tableId ? 'Table ' + o.tableId : esc((o.orderType || 'dine-in').toUpperCase())} • ${esc(o.customerName)} ${isLate ? '<span style="color:#fca5a5;">⏰ LATE</span>' : ''}</strong>
+                  <div style="color:#fbbf24;font-weight:800;font-size:0.88rem;">Total Bill: ₹${o.total} (${esc((o.paymentMethod || 'cod').toUpperCase())})</div>
+                  <div style="font-size:0.82rem;color:#cbd5e1;">${(o.items || []).map((i) => `${i.qty}× ${esc(i.name)}${i.isWaiterAdded ? ' <span style="color:#4ade80;">(+Waiter)</span>' : ''}`).join(', ')}</div>
+                  <small style="color:#94a3b8;">Status: ${esc(o.status.toUpperCase())}${o.servedByWaiter ? ` • Assigned: ${esc(o.servedByWaiter)}` : ''}</small>
                 </div>
-                <div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                  ${o.status !== 'served' ? `<button type="button" class="btn btn-gold w-acc-ord-btn" data-id="${esc(o.id)}">🙋 Accept Order</button>` : ''}
+                  ${o.status !== 'served' ? `<button type="button" class="btn btn-blue w-add-item-btn" data-id="${esc(o.id)}" data-meta="#${esc(o.id)} (${esc(o.customerName)})">➕ Add Item (+₹)</button>` : ''}
                   ${o.status !== 'served' ? `<button type="button" class="btn btn-green w-serve-ord-btn" data-id="${esc(o.id)}">✓ Served (Claim Sale)</button>` : '<span style="color:#4ade80;font-weight:800;">✓ Served</span>'}
                 </div>
-              </div>`).join('')
+              </div>`;
+            }).join('')
           : '<p style="color:#94a3b8;">No dine-in orders right now.</p>';
 
-        // Chat
         const sel = $('chatTableSel');
         const curVal = sel.value || '1';
         if (tables.length) { sel.innerHTML = tables.map((t) => `<option value="${t.id}">${esc(t.label)} (${esc(t.status)})</option>`).join(''); sel.value = curVal; }
@@ -374,7 +408,6 @@
         $('chatLog').innerHTML = msgs.length ? msgs.map((m) => `<div class="chat-bubble ${m.senderRole === 'waiter' ? 'waiter' : 'cust'}"><strong>${esc(m.senderName)}:</strong> ${esc(m.text)}</div>`).join('') : '<small style="color:#94a3b8;">No messages yet.</small>';
         $('chatLog').scrollTop = $('chatLog').scrollHeight;
 
-        // Score & Ranks (identical gauge view as Admin Panel!)
         const waiters = state.staffLeaderboard?.waiters || [];
         const myRec = waiters.find((w) => (w.email && w.email === staffEmail) || w.name.toLowerCase() === waiterName.toLowerCase());
         const rb = $('waiterRankBadge');
@@ -416,7 +449,6 @@
             </div>`).join('')}
         `;
 
-        // Salary & SS Panel
         const totalSal = salaryPayouts.reduce((s, p) => s + Number(p.amount || 0), 0);
         $('waiterSalaryPanel').innerHTML = `
           <div class="card">
@@ -436,9 +468,8 @@
                 <span class="rank-pill" style="background:#16a34a;color:#fff;">PAID (${esc((p.payMode || 'upi').toUpperCase())})</span>
               </div>
               <div style="font-size:0.8rem;color:#94a3b8;margin-top:4px;">Paid by ${esc(p.paidBy || 'Het')} • ${new Date(p.paidAt).toLocaleString('en-IN')}${p.txRef ? ' • Ref: ' + esc(p.txRef) : ''}</div>
-              ${p.note ? `<div style="font-size:0.82rem;margin-top:3px;">"${esc(p.note)}"</div>` : ''}
               ${p.proofImgUrl ? `<div style="margin-top:8px;"><a href="${esc(p.proofImgUrl)}" target="_blank" rel="noopener"><img src="${esc(p.proofImgUrl)}" alt="Salary SS" style="max-height:170px;border-radius:10px;border:1px solid #22c55e;" /></a></div>` : ''}
-            </div>`).join('') : '<div class="card"><span style="color:#94a3b8;">Abhi Owner ne koi salary record nahi ki — apna UPI ID / QR &amp; Bank Profile tab me save kar dein!</span></div>'}
+            </div>`).join('') : '<div class="card"><span style="color:#94a3b8;">Abhi Owner ne koi salary record nahi ki.</span></div>'}
         `;
 
         checkBellLoop();
@@ -448,10 +479,7 @@
         activeTab = tab;
         const map = { bells: 'wPaneBells', tables: 'wPaneTables', chat: 'wPaneChat', rank: 'wPaneRank', salary: 'wPaneSalary', profile: 'wPaneProfile' };
         const btns = { bells: 'wTabBellsBtn', tables: 'wTabTablesBtn', chat: 'wTabChatBtn', rank: 'wTabRankBtn', salary: 'wTabSalaryBtn', profile: 'wTabProfileBtn' };
-        Object.keys(map).forEach((k) => {
-          $(map[k]).classList.toggle('hidden', k !== tab);
-          $(btns[k]).className = k === tab ? 'btn btn-red' : 'btn btn-dark';
-        });
+        Object.keys(map).forEach((k) => { $(map[k]).classList.toggle('hidden', k !== tab); $(btns[k]).className = k === tab ? 'btn btn-red' : 'btn btn-dark'; });
       }
       $('wTabBellsBtn').addEventListener('click', () => switchWaiterTab('bells'));
       $('wTabTablesBtn').addEventListener('click', () => switchWaiterTab('tables'));
@@ -481,22 +509,60 @@
       $('callsList').addEventListener('click', async (e) => {
         const b = e.target.closest('.act-btn');
         if (!b) return;
-        soundEnabled = true;
         await fetch('/api/waiter/action', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ callId: b.dataset.id, status: b.dataset.st, waiterName, waiterPhone, staffEmail })
         });
       });
 
       $('waiterOrdersList').addEventListener('click', async (e) => {
+        const acc = e.target.closest('.w-acc-ord-btn');
+        if (acc) {
+          await fetch('/api/waiter/accept-order', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+            body: JSON.stringify({ orderId: acc.dataset.id, waiterName, waiterPhone, staffEmail })
+          });
+          return;
+        }
+        const addB = e.target.closest('.w-add-item-btn');
+        if (addB) {
+          addTargetOrderId = addB.dataset.id;
+          $('wAddMeta').textContent = addB.dataset.meta || ('Order #' + addTargetOrderId);
+          $('wAddName').value = ''; $('wAddPrice').value = ''; $('wAddQty').value = '1';
+          $('wAddModal').classList.remove('hidden');
+          return;
+        }
         const b = e.target.closest('.w-serve-ord-btn');
-        if (!b) return;
-        await fetch('/api/waiter/serve-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-          body: JSON.stringify({ orderId: b.dataset.id, waiterName, waiterPhone, staffEmail })
+        if (b) {
+          await fetch('/api/waiter/serve-order', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+            body: JSON.stringify({ orderId: b.dataset.id, waiterName, waiterPhone, staffEmail })
+          });
+        }
+      });
+
+      $('closeWAddBtn').addEventListener('click', () => $('wAddModal').classList.add('hidden'));
+      $('wAddDishSel').addEventListener('change', () => {
+        const m = (state.menu || []).find((x) => x.id === $('wAddDishSel').value);
+        if (m) { $('wAddName').value = m.name; $('wAddPrice').value = m.price; }
+      });
+      $('wAddForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!addTargetOrderId) return;
+        const r = await fetch('/api/waiter/add-items', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          body: JSON.stringify({
+            orderId: addTargetOrderId, waiterName, waiterPhone, staffEmail,
+            itemId: $('wAddDishSel').value || undefined,
+            name: $('wAddName').value.trim(),
+            price: Number($('wAddPrice').value),
+            qty: Number($('wAddQty').value || 1)
+          })
         });
+        const d = await r.json();
+        if (!r.ok) return alert(d.error || 'Failed');
+        $('wAddModal').classList.add('hidden');
+        alert(`✅ Item added! Naya Total Bill: ₹${d.order.total}`);
       });
 
       $('waiterTakeOrderForm').addEventListener('submit', async (e) => {
@@ -505,15 +571,8 @@
         if (!item) return;
         const qty = Math.max(1, Number($('kotQty').value || 1));
         const r = await fetch('/api/waiter/create-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-          body: JSON.stringify({
-            tableId: Number($('kotTableSel').value || 1),
-            customerName: $('kotGuestName').value.trim(),
-            waiterName,
-            waiterPhone,
-            items: [{ id: item.id, name: item.name, price: item.price, qty }]
-          })
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          body: JSON.stringify({ tableId: Number($('kotTableSel').value || 1), customerName: $('kotGuestName').value.trim(), waiterName, waiterPhone, items: [{ id: item.id, name: item.name, price: item.price, qty }] })
         });
         if (r.ok) { $('kotGuestName').value = ''; alert('✅ Walk-In Table Order Placed!'); }
       });
@@ -525,12 +584,17 @@
         if (!text) return;
         $('waiterChatInput').value = '';
         await fetch('/api/waiter/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ tableId: Number($('chatTableSel').value || 1), senderRole: 'waiter', senderName: waiterName + ' (Waiter)', text })
         });
       });
 
+      $('wpAvFile').addEventListener('change', async () => {
+        const f = $('wpAvFile').files?.[0];
+        if (!f) return;
+        avPendingDataUrl = await compressImg(f);
+        $('wpAvPreview').src = avPendingDataUrl;
+      });
       $('wpQrFile').addEventListener('change', async () => {
         const f = $('wpQrFile').files?.[0];
         if (!f) return;
@@ -541,47 +605,35 @@
 
       $('wProfileForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const phone = $('wpPhone').value.trim();
+        if (!isValidIndianPhone(phone)) return alert('Galat Mobile Number! Sahi 10-digit Indian mobile (6-9 se shuru) dalein.');
         const payload = {
-          email: staffEmail,
-          role: 'waiter',
-          name: $('wpName').value.trim(),
-          phone: $('wpPhone').value.trim(),
-          emergencyPhone: $('wpEmergency').value.trim(),
-          idProofNo: $('wpIdRef').value.trim(),
-          address: $('wpAddress').value.trim(),
-          monthlySalary: $('wpSalary').value.trim(),
-          upiId: $('wpUpi').value.trim(),
-          bankAccountName: $('wpBankHolder').value.trim(),
-          bankAccountNo: $('wpBankAcc').value.trim(),
-          bankIfsc: $('wpBankIfsc').value.trim(),
-          bankName: $('wpBankName').value.trim(),
-          qrDataUrl: qrPendingDataUrl || undefined
+          email: staffEmail, role: 'waiter',
+          name: $('wpName').value.trim(), phone, emergencyPhone: $('wpEmergency').value.trim(),
+          idProofNo: $('wpIdRef').value.trim(), address: $('wpAddress').value.trim(), monthlySalary: $('wpSalary').value.trim(),
+          upiId: $('wpUpi').value.trim(), bankAccountName: $('wpBankHolder').value.trim(), bankAccountNo: $('wpBankAcc').value.trim(),
+          bankIfsc: $('wpBankIfsc').value.trim(), bankName: $('wpBankName').value.trim(),
+          qrDataUrl: qrPendingDataUrl || undefined, avatarDataUrl: avPendingDataUrl || undefined
         };
         const r = await fetch('/api/staff/profile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify(payload)
         });
         const d = await r.json();
         if (!r.ok) return alert(d.error || 'Save failed');
-        staffProfile = d.staffProfile;
-        waiterName = staffProfile.name;
-        waiterPhone = staffProfile.phone;
-        qrPendingDataUrl = '';
+        staffProfile = d.staffProfile; waiterName = staffProfile.name; waiterPhone = staffProfile.phone;
+        qrPendingDataUrl = ''; avPendingDataUrl = '';
         localStorage.setItem('chatkaro_waiter_profile', JSON.stringify(staffProfile));
         localStorage.setItem('chatkaro_waiter_name', waiterName);
         localStorage.setItem('chatkaro_waiter_phone', waiterPhone);
-        fillProfileForm();
-        render();
-        alert('✅ Profile, Mobile & Salary UPI/QR Saved!');
+        fillProfileForm(); render();
+        alert('✅ Profile, Photo & UPI/QR Saved!');
       });
 
       $('wToggleGpsBtn').addEventListener('click', () => {
         if (gpsWatchId !== null) {
-          navigator.geolocation.clearWatch(gpsWatchId);
-          gpsWatchId = null;
-          $('wToggleGpsBtn').textContent = '📍 Start Duty GPS';
-          $('wGpsStatus').textContent = 'Duty GPS paused.';
+          navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null;
+          $('wToggleGpsBtn').textContent = '📍 Start Duty GPS'; $('wGpsStatus').textContent = 'Duty GPS paused.';
           return;
         }
         if (!navigator.geolocation) return alert('GPS not supported.');
@@ -590,8 +642,7 @@
             $('wToggleGpsBtn').textContent = '🟢 Live Duty GPS ON';
             $('wGpsStatus').textContent = `📡 Sharing: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
             await fetch('/api/staff/location', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+              method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
               body: JSON.stringify({ email: staffEmail, role: 'waiter', name: waiterName, lat: pos.coords.latitude, lng: pos.coords.longitude })
             }).catch(() => {});
           },
@@ -608,11 +659,8 @@
       });
 
       async function completeAuth(d) {
-        staffToken = d.staffToken;
-        staffProfile = d.staffProfile;
-        staffEmail = staffProfile.email;
-        waiterName = staffProfile.name || waiterName;
-        waiterPhone = staffProfile.phone || '';
+        staffToken = d.staffToken; staffProfile = d.staffProfile; staffEmail = staffProfile.email;
+        waiterName = staffProfile.name || waiterName; waiterPhone = staffProfile.phone || '';
         salaryPayouts = Array.isArray(d.salaryPayouts) ? d.salaryPayouts : [];
         sessionStorage.setItem('chatkaro_staff_token', staffToken);
         localStorage.setItem('chatkaro_waiter_email', staffEmail);
@@ -620,6 +668,7 @@
         localStorage.setItem('chatkaro_waiter_name', waiterName);
         localStorage.setItem('chatkaro_waiter_phone', waiterPhone);
         if (d.state) state = d.state;
+        if (window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
         bootApp();
       }
 
@@ -634,12 +683,26 @@
         render();
         const es = new EventSource('/api/events');
         es.addEventListener('state', (ev) => { state = JSON.parse(ev.data); render(); refreshMySalary(); });
+        es.addEventListener('waiter-new-order', (ev) => {
+          const d = JSON.parse(ev.data);
+          playRestaurantBell();
+          notifyPhone('🛎️ New Table Order!', `#${d.order?.id} • ${d.order?.tableId ? 'Table ' + d.order.tableId : 'Dine-In'} • ${d.order?.customerName}`);
+          render();
+        });
+        es.addEventListener('late-alert', (ev) => {
+          const a = JSON.parse(ev.data);
+          $('lateAlertBanner').classList.remove('hidden');
+          $('lateAlertText').textContent = `${a.title}: ${a.message}`;
+          playRestaurantBell();
+          notifyPhone(a.title, a.message);
+        });
         es.addEventListener('waiter-call', (ev) => {
           const c = JSON.parse(ev.data);
           if (!state.waiterCalls) state.waiterCalls = [];
           const idx = state.waiterCalls.findIndex((x) => x.id === c.id);
           if (idx >= 0) state.waiterCalls[idx] = c; else state.waiterCalls.unshift(c);
           playRestaurantBell();
+          notifyPhone(`🔔 ${c.tableLabel}`, `${c.requestType} (${c.customerName})`);
           render();
         });
         es.addEventListener('waiter-chat', (ev) => {
@@ -650,22 +713,25 @@
         });
       }
 
-      $('sendOtpBtn').addEventListener('click', async () => {
+      $('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
         const email = $('gEmailInput').value.trim().toLowerCase();
         const name = $('gNameInput').value.trim();
-        if (!email) return ($('errMsg').textContent = 'Enter @gmail.com address first.');
-        const r = await fetch('/api/staff/send-otp', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, name, role: 'waiter' })
-        });
-        const d = await r.json();
-        if (!r.ok) return ($('errMsg').textContent = d.error || 'OTP failed');
-        $('errMsg').textContent = '';
-        $('otpBox').classList.remove('hidden');
+        if (!email) return ($('errMsg').textContent = 'Enter @gmail.com address.');
+        $('sendOtpBtn').disabled = true; $('sendOtpBtn').textContent = 'Sending OTP...';
+        try {
+          const r = await fetch('/api/staff/send-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, role: 'waiter' }) });
+          const d = await r.json();
+          if (!r.ok) { $('errMsg').textContent = d.error || 'OTP failed'; return; }
+          $('errMsg').textContent = '';
+          $('otpBox').classList.remove('hidden');
+          $('gOtpInput').focus();
+        } finally {
+          $('sendOtpBtn').disabled = false; $('sendOtpBtn').textContent = '📩 Resend 6-Digit Gmail OTP';
+        }
       });
 
       $('verifyOtpBtn').addEventListener('click', async () => {
-        soundEnabled = true;
         const r = await fetch('/api/staff/verify-otp', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: $('gEmailInput').value.trim(), otp: $('gOtpInput').value.trim(), role: 'waiter' })
@@ -675,30 +741,16 @@
         completeAuth(d);
       });
 
-      $('loginForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        soundEnabled = true;
-        const r = await fetch('/api/staff/login-gmail', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: $('gEmailInput').value.trim(), name: $('gNameInput').value.trim(), role: 'waiter' })
-        });
-        const d = await r.json();
-        if (!r.ok) return ($('errMsg').textContent = d.error || 'Gmail login failed');
-        completeAuth(d);
-      });
-
       fetch('/api/state').then((r) => r.json()).then((s) => {
         if (s?.settings?.googleClientId && window.google?.accounts?.id) {
           $('wGoogleBtnWrap').classList.remove('hidden');
+          $('wGoogleDiv').classList.remove('hidden');
           window.google.accounts.id.initialize({
             client_id: s.settings.googleClientId,
             callback: async (resp) => {
-              const r = await fetch('/api/staff/login-gmail', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ credential: resp.credential, role: 'waiter' })
-              });
+              const r = await fetch('/api/staff/login-gmail', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: resp.credential, role: 'waiter' }) });
               const d = await r.json();
-              if (r.ok) completeAuth(d);
+              if (r.ok) completeAuth(d); else $('errMsg').textContent = d.error || 'Google login failed';
             }
           });
           window.google.accounts.id.renderButton($('wGoogleBtnWrap'), { theme: 'outline', size: 'large', text: 'signin_with' });

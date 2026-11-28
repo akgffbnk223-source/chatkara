@@ -10,7 +10,7 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #09090b; color: #f8fafc; min-height: 100vh; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: radial-gradient(circle at top right, #2e1505, #09090b 55%); color: #f8fafc; min-height: 100vh; }
     .topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #c2410c, #ea580c); padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; box-shadow: 0 6px 20px rgba(0,0,0,0.45); }
     .topbar h1 { margin: 0; font-size: 1rem; }
     .topbar small { display: block; font-size: 0.72rem; opacity: 0.94; }
@@ -20,12 +20,14 @@
     .btn-blue { background: #2563eb; color: #fff; }
     .btn-purple { background: #6739b7; color: #fff; }
     .btn-dark { background: #1e293b; color: #fff; border: 1px solid #334155; }
-    .btn-orange { background: #ea580c; color: #fff; }
+    .btn-orange { background: linear-gradient(135deg, #ea580c, #f59e0b); color: #fff; }
     .wrap { max-width: 840px; margin: 0 auto; padding: 14px; }
-    .lock-card { max-width: 410px; margin: 36px auto; background: #18181b; border: 1.5px solid #27272a; border-radius: 22px; padding: 24px; text-align: center; }
+    .lock-card { max-width: 430px; margin: 28px auto; background: linear-gradient(165deg, rgba(24,24,27,0.95), rgba(9,9,11,0.98)); border: 1.5px solid rgba(251,191,36,0.5); border-radius: 26px; padding: 26px 22px; text-align: center; box-shadow: 0 22px 60px rgba(0,0,0,0.6); }
+    .login-crest { width: 66px; height: 66px; border-radius: 20px; background: linear-gradient(135deg, #ea580c, #fbbf24); display: grid; place-items: center; font-size: 2rem; margin: 0 auto 10px; box-shadow: 0 10px 25px rgba(234,88,12,0.45); }
     input, select { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #27272a; background: #09090b; color: #fff; font-size: 0.92rem; margin: 5px 0; font-family: inherit; }
     label.flbl { display: block; text-align: left; font-size: 0.76rem; color: #a1a1aa; font-weight: 700; margin-top: 6px; }
     .alert-onboard { background: #422006; border: 1.5px solid #f59e0b; border-radius: 14px; padding: 10px 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.84rem; }
+    .alert-pending { background: #450a0a; border: 1.5px solid #ef4444; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; font-size: 0.86rem; }
     .gps-bar { background: #18181b; border: 1.5px solid #27272a; border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .gps-bar.live { border-color: #22c55e; background: #0f1f14; }
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -39,8 +41,10 @@
     .pay-collect-box { background: #0f172a; border: 1px dashed #475569; border-radius: 14px; padding: 10px; margin-top: 10px; }
     .chat-mini { background: #09090b; border: 1px solid #27272a; border-radius: 12px; padding: 10px; margin-top: 10px; }
     .chat-msgs { max-height: 120px; overflow-y: auto; display: grid; gap: 4px; margin-bottom: 6px; font-size: 0.8rem; }
-    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 60; display: grid; place-items: center; padding: 14px; }
-    .modal-box { background: #18181b; border: 1.5px solid #ea580c; border-radius: 20px; padding: 18px; max-width: 420px; width: 100%; text-align: center; position: relative; max-height: 92vh; overflow-y: auto; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.84); z-index: 60; display: grid; place-items: center; padding: 14px; }
+    .modal-box { background: #18181b; border: 1.5px solid #ea580c; border-radius: 22px; padding: 18px; max-width: 420px; width: 100%; text-align: center; position: relative; max-height: 92vh; overflow-y: auto; }
+    .uber-ring { border: 2px solid #fbbf24; box-shadow: 0 0 32px rgba(251,191,36,0.45); animation: pulseUber 1s infinite alternate; }
+    @keyframes pulseUber { from { transform: scale(1); } to { transform: scale(1.015); } }
     .rank-pill { background: #fbbf24; color: #111; font-weight: 900; font-size: 0.74rem; padding: 4px 10px; border-radius: 999px; }
     .score-hero { background: #ffffff; color: #0f172a; border: 1.5px solid #e2e8f0; border-radius: 18px; padding: 14px; margin-bottom: 12px; }
     .score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px; margin-top: 10px; }
@@ -57,7 +61,7 @@
   <header class="topbar">
     <div>
       <h1>🛵 Chatkaro Delivery Rider Pro App</h1>
-      <small id="statusTxt">Gmail Verified • Live Tracking • Razorpay / PhonePe QR • GPS</small>
+      <small id="statusTxt">Google &amp; OTP Verified • Bike Approved • Live Tracking</small>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
       <span id="riderRankBadge" class="rank-pill hidden"></span>
@@ -67,32 +71,36 @@
   </header>
 
   <main class="wrap">
-    <!-- Pure Gmail Sign In (No Staff PIN Needed!) -->
+    <!-- Pure Google OAuth OR 6-Digit Gmail OTP Login (Zero Unverified Bypass) -->
     <div class="lock-card" id="lockCard">
-      <div style="font-size:2.4rem;">🛵</div>
-      <h2 style="margin:6px 0;">Delivery Partner Gmail Sign In</h2>
-      <p style="color:#a1a1aa;font-size:0.84rem;margin:0 0 10px;">Sirf Gmail se login karein — phone, gaadi number, live GPS, UPI/QR aur salary sab app me milega!</p>
+      <div class="login-crest">🛵</div>
+      <h2 style="margin:4px 0;">Delivery Partner Sign In</h2>
+      <p style="color:#a1a1aa;font-size:0.84rem;margin:0 0 12px;">Sirf verified <strong>Google Sign-In</strong> ya <strong>6-Digit Gmail OTP</strong> se login karein — Bike Photo &amp; Admin Done ke baad orders milenge!</p>
       <div id="dGoogleBtnWrap" class="hidden" style="display:flex;justify-content:center;margin:10px 0;"></div>
+      <div id="dGoogleDiv" class="hidden" style="font-size:0.74rem;color:#71717a;margin-bottom:8px;">— OR VERIFY VIA 6-DIGIT GMAIL OTP —</div>
       <form id="loginForm">
         <label class="flbl">Rider Full Name *</label>
         <input type="text" id="gNameInput" placeholder="e.g. Mahesh Solanki" required />
-        <label class="flbl">Gmail Address (@gmail.com) *</label>
+        <label class="flbl">Verified Gmail Address (@gmail.com) *</label>
         <input type="email" id="gEmailInput" placeholder="yourname@gmail.com" pattern="^[^\s@]+@(gmail|googlemail)\.com$" required />
-        <div class="two-col" style="margin-top:8px;">
-          <button type="button" class="btn btn-dark" id="sendOtpBtn" style="justify-content:center;">📩 Send Gmail OTP</button>
-          <button type="submit" class="btn btn-orange" style="justify-content:center;">Quick Gmail Login →</button>
-        </div>
-        <div id="otpBox" class="hidden" style="margin-top:10px;padding:10px;border:1.5px dashed #fbbf24;border-radius:12px;">
+        <button type="submit" class="btn btn-orange" id="sendOtpBtn" style="width:100%;justify-content:center;margin-top:8px;">📩 Send 6-Digit OTP to Gmail</button>
+        <div id="otpBox" class="hidden" style="margin-top:10px;padding:12px;border:1.5px solid #fbbf24;background:rgba(251,191,36,0.08);border-radius:14px;">
+          <label class="flbl" style="margin-top:0;color:#fbbf24;">Enter 6-Digit OTP sent to Gmail *</label>
           <input type="text" id="gOtpInput" placeholder="6-Digit OTP" maxlength="6" inputmode="numeric" />
-          <button type="button" class="btn btn-green" id="verifyOtpBtn" style="width:100%;justify-content:center;">Verify Gmail OTP ✓</button>
+          <button type="button" class="btn btn-green" id="verifyOtpBtn" style="width:100%;justify-content:center;margin-top:4px;">Verify OTP &amp; Enter Rider App ✓</button>
         </div>
       </form>
-      <p id="errMsg" style="color:#f87171;font-size:0.82rem;"></p>
+      <p id="errMsg" style="color:#f87171;font-size:0.82rem;margin-top:8px;"></p>
     </div>
 
     <div id="appBody" class="hidden">
+      <div id="pendingApproveBanner" class="alert-pending hidden">
+        <strong style="color:#fca5a5;">⏳ Admin Verification Pending / Suspended</strong><br/>
+        <span style="color:#fecaca;">Pehle <strong>Profile &amp; Docs</strong> tab me apna Sahi 10-digit Mobile, Selfie Photo, Bike Number aur <strong>Bike Photo</strong> save karein. Jab Owner Admin Panel se <strong>Approve Done</strong> karenge tab hi Delivery/Parcel orders khulenge!</span>
+      </div>
+
       <div id="onboardBanner" class="alert-onboard hidden">
-        <span>⚠️ <strong>Apni Details Poori Karein:</strong> Mobile number, Vehicle No., Address, UPI ID / QR &amp; Bank add karein taaki live orders aur Salary mile!</span>
+        <span>⚠️ <strong>Apni Rider Photo, Bike Photo, Sahi Mobile &amp; UPI QR Save Karein!</strong></span>
         <button type="button" class="btn btn-gold" id="goProfileOnboardBtn">Complete Profile →</button>
       </div>
 
@@ -105,11 +113,11 @@
       </div>
 
       <div class="tabs">
-        <button type="button" class="btn btn-orange" id="tabActiveBtn">🛵 Active Orders</button>
+        <button type="button" class="btn btn-orange" id="tabActiveBtn">🛵 Parcel &amp; Delivery</button>
         <button type="button" class="btn btn-dark" id="tabDoneBtn">💵 Cash &amp; History</button>
         <button type="button" class="btn btn-dark" id="tabRankBtn">🏆 Score &amp; Ranks</button>
         <button type="button" class="btn btn-dark" id="tabSalaryBtn">💰 Salary &amp; SS</button>
-        <button type="button" class="btn btn-dark" id="tabProfileBtn">👤 Profile &amp; Docs</button>
+        <button type="button" class="btn btn-dark" id="tabProfileBtn">👤 Profile &amp; Bike</button>
       </div>
 
       <div id="cashShiftSummary" class="hidden"></div>
@@ -118,26 +126,37 @@
       <div id="salaryPane" class="hidden"></div>
       <div id="profilePane" class="hidden">
         <div class="card">
-          <strong>👤 Delivery Partner Full Details, Vehicle &amp; Salary UPI / Bank</strong>
+          <strong>👤 Delivery Partner Full Details, Bike Photo &amp; Salary UPI / Bank</strong>
           <form id="dProfileForm" style="margin-top:8px;">
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+              <div>
+                <img id="dpAvPreview" src="assets/app-icon-192.png" alt="Rider Photo" style="width:58px;height:58px;border-radius:50%;object-fit:cover;border:2px solid #fbbf24;display:block;margin-bottom:4px;" />
+                <label class="btn btn-dark" style="cursor:pointer;font-size:0.72rem;">🤳 Rider Photo<input type="file" id="dpAvFile" accept="image/*" capture="user" hidden /></label>
+              </div>
+              <div>
+                <img id="dpBikePreview" src="assets/app-icon-192.png" alt="Bike Photo" class="hidden" style="width:82px;height:58px;border-radius:10px;object-fit:cover;border:2px solid #16a34a;display:block;margin-bottom:4px;" />
+                <label class="btn btn-gold" style="cursor:pointer;font-size:0.72rem;">🏍️ Upload Bike Photo *<input type="file" id="dpBikeFile" accept="image/*" capture="environment" hidden /></label>
+              </div>
+            </div>
+
             <div class="two-col">
               <div><label class="flbl">Full Name *</label><input type="text" id="dpName" required /></div>
-              <div><label class="flbl">Mobile Number *</label><input type="tel" id="dpPhone" placeholder="10-digit Mobile No." required /></div>
-              <div><label class="flbl">Emergency Contact</label><input type="tel" id="dpEmergency" placeholder="SOS / Family Phone" /></div>
-              <div><label class="flbl">ID / Aadhar Last-4 Ref</label><input type="text" id="dpIdRef" placeholder="e.g. AADHAR-8912" /></div>
+              <div><label class="flbl">Valid 10-Digit Mobile (6-9 se shuru) *</label><input type="tel" id="dpPhone" placeholder="e.g. 9876543210" pattern="^[6-9][0-9]{9}$" required /></div>
+              <div><label class="flbl">Emergency Contact</label><input type="tel" id="dpEmergency" placeholder="SOS Phone" /></div>
+              <div><label class="flbl">ID / Aadhar Last-4 Ref</label><input type="text" id="dpIdRef" placeholder="AADHAR-8912" /></div>
               <div><label class="flbl">Vehicle Type</label><select id="dpVehType"><option value="Bike">🏍️ Bike</option><option value="Scooter">🛵 Scooter</option><option value="Cycle">🚲 Cycle / EV</option></select></div>
-              <div><label class="flbl">Vehicle Number *</label><input type="text" id="dpVehNo" placeholder="GJ-11-AB-1234" required /></div>
+              <div><label class="flbl">Vehicle Number (GJ-11-AB-1234) *</label><input type="text" id="dpVehNo" placeholder="GJ-11-AB-1234" required /></div>
               <div><label class="flbl">Driving License No.</label><input type="text" id="dpLicense" placeholder="DL Number" /></div>
               <div><label class="flbl">Full Address *</label><input type="text" id="dpAddress" placeholder="Talala / Area" required /></div>
             </div>
             <hr style="border-color:#27272a;margin:12px 0;" />
             <strong>💳 Salary Payment Account (UPI + QR + Bank for Owner)</strong>
             <div class="two-col">
-              <div><label class="flbl">UPI ID (PhonePe / GPay)</label><input type="text" id="dpUpi" placeholder="mahesh@ybl" /></div>
+              <div><label class="flbl">UPI ID (mahesh@ybl)</label><input type="text" id="dpUpi" placeholder="mahesh@ybl" /></div>
               <div><label class="flbl">Expected Salary (₹/Month)</label><input type="number" id="dpSalary" placeholder="15000" /></div>
               <div><label class="flbl">Bank Holder Name</label><input type="text" id="dpBankHolder" placeholder="Account Holder" /></div>
-              <div><label class="flbl">Bank Account Number</label><input type="text" id="dpBankAcc" placeholder="Bank A/C No." /></div>
-              <div><label class="flbl">IFSC Code</label><input type="text" id="dpBankIfsc" placeholder="SBIN0001234" /></div>
+              <div><label class="flbl">Bank Account Number (9-18 digits)</label><input type="text" id="dpBankAcc" placeholder="Bank A/C No." /></div>
+              <div><label class="flbl">IFSC Code (SBIN0001234)</label><input type="text" id="dpBankIfsc" placeholder="SBIN0001234" /></div>
               <div><label class="flbl">Bank Name</label><input type="text" id="dpBankName" placeholder="SBI / HDFC / BOB" /></div>
             </div>
             <div style="margin-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -147,7 +166,7 @@
               <img id="dpQrPreview" src="" alt="" class="hidden" style="width:74px;height:74px;object-fit:contain;border-radius:10px;background:#fff;padding:3px;" />
             </div>
             <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-              <button type="submit" class="btn btn-green" style="flex:1;justify-content:center;">💾 Save Full Profile &amp; UPI QR</button>
+              <button type="submit" class="btn btn-green" style="flex:1;justify-content:center;">💾 Save Rider Profile &amp; Send For Admin Approval</button>
               <button type="button" class="btn btn-dark" id="dSignOutBtn">🚪 Sign Out</button>
             </div>
           </form>
@@ -155,6 +174,20 @@
       </div>
     </div>
   </main>
+
+  <!-- Uber-Style Incoming Parcel / Delivery Order Popup Alert -->
+  <div class="modal-bg hidden" id="uberIncomingModal">
+    <div class="modal-box uber-ring">
+      <div style="font-size:2.1rem;">🛵📍</div>
+      <h2 style="margin:4px 0;color:#fbbf24;">New Parcel / Delivery Request!</h2>
+      <p id="uberOrderMeta" style="margin:4px 0 8px;font-weight:700;"></p>
+      <div id="uberOrderAddr" style="background:#09090b;border:1px solid #334155;border-radius:12px;padding:10px;font-size:0.84rem;text-align:left;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="uberAcceptBtn" class="btn btn-green" style="flex:1;justify-content:center;">✅ Accept + Start Live GPS</button>
+        <button type="button" id="uberDismissBtn" class="btn btn-dark">Close</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Doorstep Payment QR + Screenshot Proof Modal -->
   <div class="modal-bg hidden" id="riderPayModal">
@@ -205,10 +238,34 @@
       let activePayMethod = 'upi-qr';
       let pendingProofDataUrl = '';
       let qrPendingDataUrl = '';
+      let avPendingDataUrl = '';
+      let bikePendingDataUrl = '';
+      let incomingOrder = null;
 
       function esc(s) { return String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+      function isValidIndianPhone(raw) {
+        const d = String(raw || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+        return /^[6-9]\d{9}$/.test(d) && !/^(\d)\1{9}$/.test(d) && d !== '1234567890' && d !== '9876543210';
+      }
+      function notifyPhone(title, body) {
+        if (window.Notification && Notification.permission === 'granted') {
+          try { new Notification(title, { body, icon: 'assets/app-icon-192.png' }); } catch {}
+        }
+      }
+      function playUberRing() {
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          [660, 880, 1108].forEach((f, i) => {
+            const o = ctx.createOscillator(); const g = ctx.createGain();
+            o.frequency.value = f; const t = ctx.currentTime + i * 0.14;
+            g.gain.setValueAtTime(0.01, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+            o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.42);
+          });
+          if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300]);
+        } catch {}
+      }
 
-      function compressProofImage(file) {
+      function compressImg(file) {
         return new Promise((resolve) => {
           const r = new FileReader();
           r.onload = () => {
@@ -235,16 +292,14 @@
         $('gpsCoordsText').textContent = `Sharing: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)} • Admin & Customer Live Map Active`;
         $('toggleGpsBtn').textContent = '🟢 Live GPS ON';
         await fetch('/api/staff/location', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ email: staffEmail, role: 'driver', name: driverName, lat: coords.latitude, lng: coords.longitude })
         }).catch(() => {});
-        const targetId = orderId || activeGpsOrderId || (state.orders || []).find((o) => o.orderType === 'delivery' && o.status !== 'served' && o.status !== 'cancelled')?.id;
+        const targetId = orderId || activeGpsOrderId || (state.orders || []).find((o) => (o.orderType === 'delivery' || o.orderType === 'parcel') && o.status !== 'served' && o.status !== 'cancelled')?.id;
         if (!targetId) return;
         activeGpsOrderId = targetId;
         await fetch('/api/delivery/location', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ orderId: targetId, lat: coords.latitude, lng: coords.longitude, driverName, driverPhone })
         }).catch(() => {});
       }
@@ -252,24 +307,17 @@
       function startLiveGps(orderId) {
         if (orderId) activeGpsOrderId = orderId;
         if (!navigator.geolocation) return alert('GPS not supported on this device.');
-        if (gpsWatchId !== null) {
-          if (lastCoords) pushGpsToServer(orderId, lastCoords);
-          return;
-        }
+        if (gpsWatchId !== null) { if (lastCoords) pushGpsToServer(orderId, lastCoords); return; }
         gpsWatchId = navigator.geolocation.watchPosition(
           (pos) => pushGpsToServer(activeGpsOrderId, pos.coords),
           (err) => { $('gpsCoordsText').textContent = 'GPS permission denied: ' + err.message; },
           { enableHighAccuracy: true, maximumAge: 4000, timeout: 12000 }
         );
       }
-
       $('toggleGpsBtn').addEventListener('click', () => {
         if (gpsWatchId !== null) {
-          navigator.geolocation.clearWatch(gpsWatchId);
-          gpsWatchId = null;
-          $('gpsStatusBar').classList.remove('live');
-          $('gpsLabel').textContent = '📍 Live GPS Location: OFF';
-          $('toggleGpsBtn').textContent = '📍 Start Live GPS';
+          navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null;
+          $('gpsStatusBar').classList.remove('live'); $('gpsLabel').textContent = '📍 Live GPS Location: OFF'; $('toggleGpsBtn').textContent = '📍 Start Live GPS';
         } else {
           startLiveGps(activeGpsOrderId);
         }
@@ -284,7 +332,7 @@
           `Customer: ${o.customerName} | Total Paid: ₹${o.total}/- (${String(o.paymentMethod || 'cod').toUpperCase()})`,
           `Delivered By: ${driverName}`,
           proofUrl ? `Payment SS Proof: ${proofUrl}` : '',
-          `🙏 Thank You for Ordering! — Chatkaro Food Hub (Owner: ${(state.settings && state.settings.ownerName) || 'Het'})`
+          `🙏 Thank You! — Chatkaro Food Hub (Owner: ${(state.settings && state.settings.ownerName) || 'Het'})`
         ].filter(Boolean).join('\n');
         return `https://wa.me/${cleanPhone ? '91' + cleanPhone : ownerWa}?text=${encodeURIComponent(text)}`;
       }
@@ -305,20 +353,23 @@
         $('dpBankAcc').value = p.bankAccountNo || '';
         $('dpBankIfsc').value = p.bankIfsc || '';
         $('dpBankName').value = p.bankName || '';
+        if (p.avatarUrl) $('dpAvPreview').src = p.avatarUrl;
+        if (p.bikePhotoUrl) { $('dpBikePreview').src = p.bikePhotoUrl; $('dpBikePreview').classList.remove('hidden'); }
         if (p.qrImgUrl) { $('dpQrPreview').src = p.qrImgUrl; $('dpQrPreview').classList.remove('hidden'); }
-        const needsDetails = !p.phone || !p.vehicleNumber || (!p.upiId && !p.qrImgUrl && !p.bankAccountNo);
+        const needsDetails = !isValidIndianPhone(p.phone) || !p.vehicleNumber || !p.bikePhotoUrl;
         $('onboardBanner').classList.toggle('hidden', !needsDetails);
+        $('pendingApproveBanner').classList.toggle('hidden', p.approvalStatus === 'approved');
       }
 
       function render() {
         if (!staffToken || !staffEmail) return;
+        const isApproved = staffProfile?.approvalStatus === 'approved';
         const drivers = state.staffLeaderboard?.drivers || [];
         const myRec = drivers.find((d) => (d.email && d.email === staffEmail) || d.name.toLowerCase() === driverName.toLowerCase());
         const rb = $('riderRankBadge');
         rb.textContent = myRec ? `🏆 Rank #${myRec.rank} • ${Math.min(100, myRec.score)}%` : `🏆 ${driverName}`;
         rb.classList.remove('hidden');
 
-        // Score & Ranks
         const medals = ['🥇', '🥈', '🥉'];
         const myPct = Math.max(0, Math.min(100, Math.round(myRec ? myRec.score : 0)));
         const myArc = myPct >= 60 ? '#84cc16' : myPct >= 25 ? '#f59e0b' : '#ef4444';
@@ -339,7 +390,7 @@
               <div class="score-stat"><span>Rank</span><strong>#${myRec ? myRec.rank : '-'}</strong></div>
               <div class="score-stat"><span>Total Sales</span><strong>₹${myRec ? myRec.salesTotal : 0}</strong></div>
               <div class="score-stat"><span>Delivered</span><strong>${myRec ? myRec.ordersCount : 0}</strong></div>
-              <div class="score-stat"><span>GPS + SS Proofs</span><strong>${myRec ? myRec.gpsDeliveries : 0} / ${myRec ? myRec.proofCount : 0}</strong></div>
+              <div class="score-stat"><span>GPS + SS</span><strong>${myRec ? myRec.gpsDeliveries : 0} / ${myRec ? myRec.proofCount : 0}</strong></div>
             </div>
           </div>
           <h3 style="margin:8px 0;">📊 All Delivery Boys Leaderboard</h3>
@@ -354,7 +405,6 @@
             </div>`).join('')}
         `;
 
-        // Salary & SS Tab
         const totalSal = salaryPayouts.reduce((s, p) => s + Number(p.amount || 0), 0);
         $('salaryPane').innerHTML = `
           <div class="card">
@@ -364,7 +414,6 @@
             </div>
             <div style="font-size:0.82rem;color:#a1a1aa;margin-top:6px;">
               UPI: <strong>${esc(staffProfile?.upiId || 'Not added')}</strong> • Bank A/C: <strong>${esc(staffProfile?.bankAccountNo || 'Not added')}</strong>
-              ${staffProfile?.qrImgUrl ? ' • ✅ QR Uploaded' : ' • ⚠️ Add QR in Profile Tab'}
             </div>
           </div>
           ${salaryPayouts.length ? salaryPayouts.map((p) => `
@@ -375,11 +424,12 @@
               </div>
               <div style="font-size:0.8rem;color:#a1a1aa;margin-top:4px;">Paid by ${esc(p.paidBy || 'Het')} • ${new Date(p.paidAt).toLocaleString('en-IN')}${p.txRef ? ' • Ref: ' + esc(p.txRef) : ''}</div>
               ${p.proofImgUrl ? `<div style="margin-top:8px;"><a href="${esc(p.proofImgUrl)}" target="_blank" rel="noopener"><img src="${esc(p.proofImgUrl)}" alt="Salary SS" style="max-height:170px;border-radius:10px;border:1px solid #22c55e;" /></a></div>` : ''}
-            </div>`).join('') : '<div class="card"><span style="color:#a1a1aa;">Abhi Owner ne koi salary record nahi ki — Profile &amp; Docs me apna UPI ID/QR add kar dein!</span></div>'}
+            </div>`).join('') : '<div class="card"><span style="color:#a1a1aa;">Abhi Owner ne koi salary record nahi ki.</span></div>'}
         `;
 
-        // Cash Shift Summary in Done Tab
-        const myDone = (state.orders || []).filter((o) => o.orderType === 'delivery' && o.status === 'served' && (!o.driverName || o.driverName.toLowerCase() === driverName.toLowerCase()));
+        // ONLY Delivery + Parcel orders (NEVER Table Dine-In orders!)
+        const isParcelOrDel = (o) => o.orderType === 'delivery' || o.orderType === 'parcel';
+        const myDone = (state.orders || []).filter((o) => isParcelOrDel(o) && o.status === 'served' && (!o.driverName || o.driverName.toLowerCase() === driverName.toLowerCase()));
         const cashCollected = myDone.filter((o) => ['cod', 'cash'].includes(String(o.paymentMethod || '').toLowerCase())).reduce((s, o) => s + Number(o.total || 0), 0);
         const onlineCollected = myDone.filter((o) => !['cod', 'cash'].includes(String(o.paymentMethod || '').toLowerCase())).reduce((s, o) => s + Number(o.total || 0), 0);
         $('cashShiftSummary').innerHTML = `
@@ -388,14 +438,19 @@
             <div class="score-grid" style="margin-top:8px;">
               <div class="score-stat" style="background:#09090b;border-color:#27272a;"><span>Cash-In-Hand (COD)</span><strong style="color:#fbbf24;">₹${cashCollected}</strong></div>
               <div class="score-stat" style="background:#09090b;border-color:#27272a;"><span>Online QR Collected</span><strong style="color:#4ade80;">₹${onlineCollected}</strong></div>
-              <div class="score-stat" style="background:#09090b;border-color:#27272a;"><span>Total Delivered</span><strong style="color:#38bdf8;">${myDone.length}</strong></div>
+              <div class="score-stat" style="background:#09090b;border-color:#27272a;"><span>Delivered</span><strong style="color:#38bdf8;">${myDone.length}</strong></div>
             </div>
           </div>`;
 
         if (viewTab !== 'active' && viewTab !== 'done') return;
+        if (!isApproved && viewTab === 'active') {
+          $('ordersList').innerHTML = `<div class="card" style="text-align:center;border-color:#ef4444;"><h3>🔒 Orders Locked Until Admin Approval</h3><p style="color:#a1a1aa;font-size:0.86rem;">Apni Bike Photo, Vehicle No., aur Sahi Mobile Profile tab me save karein. Owner ke <strong>Approve Done</strong> karte hi Parcel &amp; Delivery orders yahan dikhenge!</p></div>`;
+          return;
+        }
+
         const list = viewTab === 'active'
-          ? (state.orders || []).filter((o) => o.orderType === 'delivery' && o.status !== 'served' && o.status !== 'cancelled')
-          : (state.orders || []).filter((o) => o.orderType === 'delivery' && o.status === 'served');
+          ? (state.orders || []).filter((o) => !o.isFake && isParcelOrDel(o) && o.status !== 'served' && o.status !== 'cancelled')
+          : (state.orders || []).filter((o) => !o.isFake && isParcelOrDel(o) && o.status === 'served');
 
         $('ordersList').innerHTML = list.length ? list.map((o) => {
           const st = o.deliveryStage || 'placed';
@@ -415,11 +470,11 @@
           return `
             <div class="order-card ${s4 ? '' : 'active-del'}">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-                <strong style="font-size:1rem;">#${esc(o.id)} • ${esc(o.customerName)}</strong>
+                <strong style="font-size:1rem;">#${esc(o.id)} • ${o.orderType === 'parcel' ? '📦 PARCEL' : '🛵 DELIVERY'} • ${esc(o.customerName)}</strong>
                 ${payBadge}
               </div>
               <div style="margin:6px 0;font-size:0.86rem;color:#e4e4e7;">
-                📍 <strong>Address${o.deliveryAddress?.label ? ` (${esc(o.deliveryAddress.label)})` : ''}:</strong> ${esc(o.detail || 'Talala Local Delivery')}
+                📍 <strong>Address:</strong> ${esc(o.detail || 'Talala Pickup/Delivery')}
                 ${hasCustPin ? `<br/><span style="color:#38bdf8;font-size:0.78rem;">📡 Customer GPS Pin Locked (${Number(o.customerLocation.lat).toFixed(5)}, ${Number(o.customerLocation.lng).toFixed(5)})</span>` : ''}<br/>
                 🍲 <strong>Items:</strong> ${(o.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(', ')}<br/>
                 🔐 <strong>Customer Delivery PIN:</strong> <code style="color:#fbbf24;">${esc(o.deliveryOtp || '----')}</code>
@@ -454,14 +509,14 @@
               </div>
 
               <div class="chat-mini">
-                <div class="chat-msgs">${msgs.length ? msgs.map((m) => `<div><strong>${esc(m.senderName)}:</strong> ${esc(m.text)}</div>`).join('') : '<span style="color:#71717a;">Chat with customer for directions...</span>'}</div>
+                <div class="chat-msgs">${msgs.length ? msgs.map((m) => `<div><strong>${esc(m.senderName)}:</strong> ${esc(m.text)}</div>`).join('') : '<span style="color:#71717a;">Chat with customer...</span>'}</div>
                 <form class="del-chat-form" data-id="${esc(o.id)}" style="display:flex;gap:6px;">
                   <input type="text" placeholder="Message customer..." style="margin:0;padding:7px 10px;font-size:0.82rem;" required />
                   <button type="submit" class="btn btn-orange" style="padding:6px 12px;">Send</button>
                 </form>
               </div>
             </div>`;
-        }).join('') : '<p style="color:#a1a1aa;">No delivery orders in this tab right now.</p>';
+        }).join('') : '<p style="color:#a1a1aa;">No Parcel / Delivery orders in this tab right now.</p>';
       }
 
       function switchDelTab(tab) {
@@ -503,34 +558,23 @@
         const o = (state.orders || []).find((x) => x.id === orderId);
         if (!o) return;
         activePayOrder = o; activePayMethod = mode; pendingProofDataUrl = '';
-        $('rpProofPreviewWrap').classList.add('hidden');
-        $('rpLinkRow').classList.add('hidden');
-        $('rpRzpCheckRow').classList.add('hidden');
+        $('rpProofPreviewWrap').classList.add('hidden'); $('rpLinkRow').classList.add('hidden'); $('rpRzpCheckRow').classList.add('hidden');
         $('rpQrImg').parentElement.style.display = 'inline-block';
         $('rpSub').textContent = `Order #${o.id} • Amount: ₹${o.total}/-`;
         if (mode === 'razorpay-qr') {
           $('rpTitle').textContent = '💳 Razorpay Doorstep QR';
-          const r = await fetch('/api/delivery/payment/razorpay-qr', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-            body: JSON.stringify({ orderId: o.id })
-          });
+          const r = await fetch('/api/delivery/payment/razorpay-qr', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken }, body: JSON.stringify({ orderId: o.id }) });
           const d = await r.json();
           if (!r.ok) return alert(d.error || 'Razorpay QR create failed');
           $('rpQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=${encodeURIComponent(d.paymentUrl)}`;
-          $('rpPayLink').href = d.paymentUrl;
-          $('rpLinkRow').classList.remove('hidden');
-          $('rpRzpCheckRow').classList.remove('hidden');
+          $('rpPayLink').href = d.paymentUrl; $('rpLinkRow').classList.remove('hidden'); $('rpRzpCheckRow').classList.remove('hidden');
         } else if (mode === 'upi-qr') {
           $('rpTitle').textContent = '📱 PhonePe / UPI Doorstep QR';
-          const r = await fetch('/api/delivery/payment/upi-qr', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-            body: JSON.stringify({ orderId: o.id })
-          });
+          const r = await fetch('/api/delivery/payment/upi-qr', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken }, body: JSON.stringify({ orderId: o.id }) });
           const d = await r.json();
           if (!r.ok) return alert(d.error || 'Merchant UPI ID set karein');
           $('rpQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=${encodeURIComponent(d.upiUri)}`;
-          $('rpPayLink').href = d.phonepeUri || d.upiUri;
-          $('rpLinkRow').classList.remove('hidden');
+          $('rpPayLink').href = d.phonepeUri || d.upiUri; $('rpLinkRow').classList.remove('hidden');
         } else {
           $('rpTitle').textContent = '💵 Cash on Delivery (COD) + SS';
           $('rpQrImg').parentElement.style.display = 'none';
@@ -542,27 +586,23 @@
       $('rpProofFile').addEventListener('change', async () => {
         const f = $('rpProofFile').files?.[0];
         if (!f) return;
-        pendingProofDataUrl = await compressProofImage(f);
+        pendingProofDataUrl = await compressImg(f);
         $('rpProofPreview').src = pendingProofDataUrl;
         $('rpProofPreviewWrap').classList.remove('hidden');
       });
       $('rpCheckRzpBtn').addEventListener('click', async () => {
         if (!activePayOrder) return;
-        const r = await fetch('/api/delivery/payment/check-razorpay', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-          body: JSON.stringify({ orderId: activePayOrder.id })
-        });
+        const r = await fetch('/api/delivery/payment/check-razorpay', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken }, body: JSON.stringify({ orderId: activePayOrder.id }) });
         const d = await r.json();
         if (d.paid) alert('✅ Razorpay Payment Paid!'); else alert('Status: ' + (d.status || 'Waiting...'));
       });
       $('rpCompletePaidBtn').addEventListener('click', async () => {
         if (!activePayOrder) return;
-        const btn = $('rpCompletePaidBtn');
-        btn.disabled = true; btn.textContent = 'Saving Proof + Sending Bill...';
+        const btn = $('rpCompletePaidBtn'); btn.disabled = true; btn.textContent = 'Saving Proof + Sending Bill...';
         try {
           const r = await fetch('/api/delivery/proof', {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-            body: JSON.stringify({ orderId: activePayOrder.id, dataUrl: pendingProofDataUrl || undefined, paymentMethod: activePayMethod, markPaid: true, markDelivered: true, driverName, driverPhone })
+            body: JSON.stringify({ orderId: activePayOrder.id, staffEmail, dataUrl: pendingProofDataUrl || undefined, paymentMethod: activePayMethod, markPaid: true, markDelivered: true, driverName, driverPhone })
           });
           const d = await r.json();
           if (!r.ok) throw new Error(d.error || 'Failed');
@@ -579,62 +619,88 @@
         const b = e.target.closest('.del-stage-btn');
         if (!b) return;
         if (b.dataset.stage === 'picked_up' || b.dataset.stage === 'on_the_way') startLiveGps(b.dataset.id);
-        await fetch('/api/delivery/action', {
+        const r = await fetch('/api/delivery/action', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-          body: JSON.stringify({ orderId: b.dataset.id, deliveryStage: b.dataset.stage, driverName, driverPhone })
+          body: JSON.stringify({ orderId: b.dataset.id, staffEmail, deliveryStage: b.dataset.stage, driverName, driverPhone })
         });
+        if (!r.ok) { const d = await r.json(); alert(d.error || 'Action denied'); }
       });
 
       $('ordersList').addEventListener('submit', async (e) => {
         const form = e.target.closest('.del-chat-form');
         if (!form) return;
         e.preventDefault();
-        const inp = form.querySelector('input');
-        const text = inp.value.trim();
-        if (!text) return;
-        inp.value = '';
+        const inp = form.querySelector('input'); const text = inp.value.trim();
+        if (!text) return; inp.value = '';
         await fetch('/api/delivery/chat', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ orderId: form.dataset.id, senderRole: 'driver', senderName: driverName + ' (Rider)', text })
         });
       });
 
+      $('uberDismissBtn').addEventListener('click', () => { $('uberIncomingModal').classList.add('hidden'); incomingOrder = null; });
+      $('uberAcceptBtn').addEventListener('click', async () => {
+        if (!incomingOrder) return;
+        const oid = incomingOrder.id;
+        $('uberIncomingModal').classList.add('hidden');
+        startLiveGps(oid);
+        const r = await fetch('/api/delivery/action', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          body: JSON.stringify({ orderId: oid, staffEmail, deliveryStage: 'picked_up', driverName, driverPhone })
+        });
+        const d = await r.json();
+        if (!r.ok) alert(d.error || 'Cannot accept');
+        else if (incomingOrder?.customerLocation?.lat) {
+          window.open(`https://www.google.com/maps/dir/?api=1&destination=${incomingOrder.customerLocation.lat},${incomingOrder.customerLocation.lng}`, '_blank');
+        }
+        incomingOrder = null;
+      });
+
+      $('dpAvFile').addEventListener('change', async () => {
+        const f = $('dpAvFile').files?.[0];
+        if (!f) return; avPendingDataUrl = await compressImg(f); $('dpAvPreview').src = avPendingDataUrl;
+      });
+      $('dpBikeFile').addEventListener('change', async () => {
+        const f = $('dpBikeFile').files?.[0];
+        if (!f) return; bikePendingDataUrl = await compressImg(f); $('dpBikePreview').src = bikePendingDataUrl; $('dpBikePreview').classList.remove('hidden');
+      });
       $('dpQrFile').addEventListener('change', async () => {
         const f = $('dpQrFile').files?.[0];
-        if (!f) return;
-        qrPendingDataUrl = await compressProofImage(f);
-        $('dpQrPreview').src = qrPendingDataUrl;
-        $('dpQrPreview').classList.remove('hidden');
+        if (!f) return; qrPendingDataUrl = await compressImg(f); $('dpQrPreview').src = qrPendingDataUrl; $('dpQrPreview').classList.remove('hidden');
       });
 
       $('dProfileForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const phone = $('dpPhone').value.trim();
+        if (!isValidIndianPhone(phone)) return alert('Galat Mobile Number! Sahi 10-digit Indian mobile (6-9 se shuru) dalein.');
+        const vehNo = $('dpVehNo').value.trim().toUpperCase();
+        if (!/^[A-Z]{2}[- ]?\d{1,2}[- ]?[A-Z]{1,3}[- ]?\d{4}$/.test(vehNo)) return alert('Galat Bike/Vehicle Number! Example: GJ-11-AB-1234');
+        if (!bikePendingDataUrl && !staffProfile?.bikePhotoUrl) return alert('Bike Photo upload karna zaroori hai!');
         const r = await fetch('/api/staff/profile', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({
             email: staffEmail, role: 'driver',
-            name: $('dpName').value.trim(), phone: $('dpPhone').value.trim(), emergencyPhone: $('dpEmergency').value.trim(),
-            idProofNo: $('dpIdRef').value.trim(), vehicleType: $('dpVehType').value, vehicleNumber: $('dpVehNo').value.trim(),
+            name: $('dpName').value.trim(), phone, emergencyPhone: $('dpEmergency').value.trim(),
+            idProofNo: $('dpIdRef').value.trim(), vehicleType: $('dpVehType').value, vehicleNumber: vehNo,
             licenseNo: $('dpLicense').value.trim(), address: $('dpAddress').value.trim(), monthlySalary: $('dpSalary').value.trim(),
             upiId: $('dpUpi').value.trim(), bankAccountName: $('dpBankHolder').value.trim(), bankAccountNo: $('dpBankAcc').value.trim(),
-            bankIfsc: $('dpBankIfsc').value.trim(), bankName: $('dpBankName').value.trim(), qrDataUrl: qrPendingDataUrl || undefined
+            bankIfsc: $('dpBankIfsc').value.trim(), bankName: $('dpBankName').value.trim(),
+            qrDataUrl: qrPendingDataUrl || undefined, avatarDataUrl: avPendingDataUrl || undefined, bikeDataUrl: bikePendingDataUrl || undefined
           })
         });
         const d = await r.json();
         if (!r.ok) return alert(d.error || 'Save failed');
-        staffProfile = d.staffProfile; driverName = staffProfile.name; driverPhone = staffProfile.phone; qrPendingDataUrl = '';
+        staffProfile = d.staffProfile; driverName = staffProfile.name; driverPhone = staffProfile.phone;
+        qrPendingDataUrl = ''; avPendingDataUrl = ''; bikePendingDataUrl = '';
         localStorage.setItem('chatkaro_driver_profile', JSON.stringify(staffProfile));
         localStorage.setItem('chatkaro_driver_name', driverName);
         localStorage.setItem('chatkaro_driver_phone', driverPhone);
         fillProfileForm(); render();
-        alert('✅ Rider Profile, Vehicle, Mobile & Salary UPI/QR Saved!');
+        alert('✅ Profile, Bike Photo & UPI/QR Saved! Owner approve ("Done") karte hi orders unlock ho jayenge.');
       });
 
       $('dSignOutBtn').addEventListener('click', () => {
-        sessionStorage.removeItem('chatkaro_staff_token');
-        localStorage.removeItem('chatkaro_driver_email');
-        localStorage.removeItem('chatkaro_driver_profile');
-        location.reload();
+        sessionStorage.removeItem('chatkaro_staff_token'); localStorage.removeItem('chatkaro_driver_email'); localStorage.removeItem('chatkaro_driver_profile'); location.reload();
       });
 
       async function completeAuth(d) {
@@ -647,20 +713,44 @@
         localStorage.setItem('chatkaro_driver_name', driverName);
         localStorage.setItem('chatkaro_driver_phone', driverPhone);
         if (d.state) state = d.state;
+        if (window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
         bootApp();
       }
 
       async function bootApp() {
         $('lockCard').classList.add('hidden');
         $('appBody').classList.remove('hidden');
-        const r = await fetch('/api/state');
-        state = await r.json();
+        const r = await fetch('/api/state'); state = await r.json();
         $('statusTxt').textContent = `● Live Sync • ${driverName} (${staffEmail})`;
         fillProfileForm();
         await refreshMySalary();
         render();
         const es = new EventSource('/api/events');
         es.addEventListener('state', (ev) => { state = JSON.parse(ev.data); render(); refreshMySalary(); });
+        es.addEventListener('staff-approval', (ev) => {
+          const ap = JSON.parse(ev.data);
+          if (ap.email === staffEmail) {
+            refreshMySalary();
+            notifyPhone('Rider Account Update', ap.approvalStatus === 'approved' ? '✅ Owner Approved! Live orders unlock ho gaye!' : 'Status updated');
+          }
+        });
+        es.addEventListener('delivery-new-order', (ev) => {
+          if (staffProfile?.approvalStatus !== 'approved') return;
+          const o = JSON.parse(ev.data)?.order;
+          if (!o || o.orderType === 'dine-in') return;
+          incomingOrder = o;
+          $('uberOrderMeta').textContent = `#${o.id} (${o.orderType.toUpperCase()}) • ₹${o.total} • ${o.customerName}`;
+          $('uberOrderAddr').innerHTML = `📍 <strong>Location / Address:</strong> ${esc(o.detail || 'Talala')}${o.customerLocation?.lat ? `<br/>📡 <strong>GPS Pin:</strong> ${o.customerLocation.lat.toFixed(5)}, ${o.customerLocation.lng.toFixed(5)}` : ''}<br/>🍲 ${(o.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(', ')}`;
+          $('uberIncomingModal').classList.remove('hidden');
+          playUberRing();
+          notifyPhone(`🛵 New ${o.orderType.toUpperCase()} Order #${o.id}!`, `₹${o.total} • ${o.detail || o.customerName}`);
+        });
+        es.addEventListener('late-alert', (ev) => {
+          const a = JSON.parse(ev.data);
+          if (a.orderType === 'dine-in') return;
+          playUberRing();
+          notifyPhone(a.title, a.message);
+        });
         es.addEventListener('delivery-chat', (ev) => {
           const m = JSON.parse(ev.data);
           if (!state.deliveryChats) state.deliveryChats = [];
@@ -669,14 +759,20 @@
         });
       }
 
-      $('sendOtpBtn').addEventListener('click', async () => {
+      $('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
         const email = $('gEmailInput').value.trim().toLowerCase();
         const name = $('gNameInput').value.trim();
-        if (!email) return ($('errMsg').textContent = 'Enter @gmail.com address first.');
-        const r = await fetch('/api/staff/send-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, role: 'driver' }) });
-        const d = await r.json();
-        if (!r.ok) return ($('errMsg').textContent = d.error || 'OTP failed');
-        $('errMsg').textContent = ''; $('otpBox').classList.remove('hidden');
+        if (!email) return ($('errMsg').textContent = 'Enter @gmail.com address.');
+        $('sendOtpBtn').disabled = true; $('sendOtpBtn').textContent = 'Sending OTP...';
+        try {
+          const r = await fetch('/api/staff/send-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, role: 'driver' }) });
+          const d = await r.json();
+          if (!r.ok) { $('errMsg').textContent = d.error || 'OTP failed'; return; }
+          $('errMsg').textContent = ''; $('otpBox').classList.remove('hidden'); $('gOtpInput').focus();
+        } finally {
+          $('sendOtpBtn').disabled = false; $('sendOtpBtn').textContent = '📩 Resend 6-Digit Gmail OTP';
+        }
       });
 
       $('verifyOtpBtn').addEventListener('click', async () => {
@@ -686,23 +782,15 @@
         completeAuth(d);
       });
 
-      $('loginForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const r = await fetch('/api/staff/login-gmail', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('gEmailInput').value.trim(), name: $('gNameInput').value.trim(), role: 'driver' }) });
-        const d = await r.json();
-        if (!r.ok) return ($('errMsg').textContent = d.error || 'Gmail login failed');
-        completeAuth(d);
-      });
-
       fetch('/api/state').then((r) => r.json()).then((s) => {
         if (s?.settings?.googleClientId && window.google?.accounts?.id) {
-          $('dGoogleBtnWrap').classList.remove('hidden');
+          $('dGoogleBtnWrap').classList.remove('hidden'); $('dGoogleDiv').classList.remove('hidden');
           window.google.accounts.id.initialize({
             client_id: s.settings.googleClientId,
             callback: async (resp) => {
               const r = await fetch('/api/staff/login-gmail', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: resp.credential, role: 'driver' }) });
               const d = await r.json();
-              if (r.ok) completeAuth(d);
+              if (r.ok) completeAuth(d); else $('errMsg').textContent = d.error || 'Google login failed';
             }
           });
           window.google.accounts.id.renderButton($('dGoogleBtnWrap'), { theme: 'outline', size: 'large', text: 'signin_with' });

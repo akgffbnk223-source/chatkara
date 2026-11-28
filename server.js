@@ -745,6 +745,7 @@ function runAutoCleanup() {
   Object.values(db.staffProfiles || {}).forEach((sp) => {
     if (sp.qrImgUrl) referenced.add(path.basename(sp.qrImgUrl));
     if (sp.avatarUrl) referenced.add(path.basename(sp.avatarUrl));
+    if (sp.bikePhotoUrl) referenced.add(path.basename(sp.bikePhotoUrl));
   });
   const proofsDir = path.join(ROOT_DIR, 'assets', 'proofs');
   if (fs.existsSync(proofsDir)) {
@@ -766,6 +767,22 @@ function runAutoCleanup() {
     saveDb();
   }
   return report;
+}
+
+function isValidIndianPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+  if (!/^[6-9]\d{9}$/.test(digits)) return false;
+  if (/^(\d)\1{9}$/.test(digits)) return false;
+  if (digits === '1234567890' || digits === '9876543210') return false;
+  return true;
+}
+
+function getDriverProfile(email, name) {
+  const em = String(email || '').trim().toLowerCase();
+  if (em && db.staffProfiles?.[em]) return db.staffProfiles[em];
+  const nm = String(name || '').trim().toLowerCase();
+  if (nm) return Object.values(db.staffProfiles || {}).find((p) => p.role === 'driver' && p.name?.toLowerCase() === nm) || null;
+  return null;
 }
 
 function getCustomerCancelStats(email) {
@@ -954,6 +971,10 @@ function computeStaffLeaderboard() {
           ...r,
           email: r.email || prof?.email || '',
           phone: r.phone || prof?.phone || '',
+          avatarUrl: prof?.avatarUrl || '',
+          bikePhotoUrl: prof?.bikePhotoUrl || '',
+          vehicleNumber: prof?.vehicleNumber || '',
+          approvalStatus: prof?.approvalStatus || (roleName === 'driver' ? 'pending' : 'approved'),
           onDuty: prof ? prof.onDuty !== false : false,
           liveLocation: prof?.liveLocation || null,
           totalSalaryPaid: prof ? (salaryByEmail.get(prof.email.toLowerCase()) || 0) : 0,
@@ -1063,6 +1084,9 @@ function httpsRequestJson(options, bodyStr = null) {
 function createOrderFromPayload(body, paymentOverride = {}) {
   const email = String(body.customerEmail || '').trim().toLowerCase();
   if (!email) throw new Error('Google login required before ordering.');
+  if (body.customerPhone && !email.endsWith('@chatkaro-walkin.local') && !isValidIndianPhone(body.customerPhone)) {
+    throw new Error('Galat Mobile Number! Sahi 10-digit Indian mobile (6-9 se shuru) dalein.');
+  }
   const items = Array.isArray(body.items) ? body.items : [];
   if (items.length === 0) throw new Error('Cart is empty.');
 
@@ -1167,6 +1191,11 @@ function createOrderFromPayload(body, paymentOverride = {}) {
     }
   }
   recalculateTopAndBroadcast();
+  if (order.orderType === 'dine-in') {
+    broadcast('waiter-new-order', { order });
+  } else if (order.orderType === 'delivery' || order.orderType === 'parcel') {
+    broadcast('delivery-new-order', { order });
+  }
   sendOrderBillEmail(order).catch(() => {});
   return order;
 }
@@ -1707,10 +1736,7 @@ const server = http.createServer(async (req, res) => {
         picture = info.picture ? String(info.picture) : picture;
         authProvider = 'google-oauth';
       } else {
-        if (!email || !name) return sendJson(res, 400, { error: 'Name and Gmail address required.' });
-        if (!/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(email)) {
-          return sendJson(res, 400, { error: 'Please sign in with a valid @gmail.com address.' });
-        }
+        return sendJson(res, 400, { error: 'Sirf Google Sign-In button ya 6-digit Gmail OTP verification se hi login hoga!' });
       }
 
       const existing = db.customers[email] || {
@@ -1807,8 +1833,17 @@ const server = http.createServer(async (req, res) => {
       pendingOtps.delete(key);
 
       if (!db.staffProfiles) db.staffProfiles = {};
-      const existing = db.staffProfiles[email] || { email, role, name: rec.name || email.split('@')[0], onDuty: true, joinedAt: Date.now() };
+      const existing = db.staffProfiles[email] || {
+        email,
+        role,
+        name: rec.name || email.split('@')[0],
+        phone: '',
+        approvalStatus: role === 'driver' ? 'pending' : 'approved',
+        onDuty: true,
+        joinedAt: Date.now()
+      };
       existing.role = role;
+      if (!existing.approvalStatus) existing.approvalStatus = role === 'driver' ? 'pending' : 'approved';
       existing.emailVerified = true;
       existing.updatedAt = Date.now();
       db.staffProfiles[email] = existing;
@@ -1822,31 +1857,25 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/staff/login-gmail' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const role = body.role === 'driver' ? 'driver' : 'waiter';
-      let email = String(body.email || '').trim().toLowerCase();
-      let name = String(body.name || '').trim();
-      let picture = body.picture ? String(body.picture) : '';
-      let authProvider = 'gmail';
-
-      if (body.credential) {
-        const tokenResp = await httpsRequestJson({
-          hostname: 'oauth2.googleapis.com',
-          path: `/tokeninfo?id_token=${encodeURIComponent(String(body.credential))}`,
-          method: 'GET'
-        });
-        const info = tokenResp.data || {};
-        if (tokenResp.statusCode !== 200 || !info.email || String(info.email_verified) !== 'true') {
-          return sendJson(res, 401, { error: 'Google verification failed.' });
-        }
-        email = String(info.email).trim().toLowerCase();
-        name = String(info.name || email.split('@')[0]).trim();
-        picture = info.picture ? String(info.picture) : picture;
-        authProvider = 'google-oauth';
-      } else {
-        if (!email || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(email)) {
-          return sendJson(res, 400, { error: 'Valid @gmail.com address enter karein.' });
-        }
-        if (!name) name = email.split('@')[0];
+      if (!body.credential) {
+        return sendJson(res, 400, { error: 'Manual email login band hai! Google Sign-In ya 6-digit Gmail OTP se login karein.' });
       }
+      const tokenResp = await httpsRequestJson({
+        hostname: 'oauth2.googleapis.com',
+        path: `/tokeninfo?id_token=${encodeURIComponent(String(body.credential))}`,
+        method: 'GET'
+      });
+      const info = tokenResp.data || {};
+      if (tokenResp.statusCode !== 200 || !info.email || String(info.email_verified) !== 'true') {
+        return sendJson(res, 401, { error: 'Google verification failed.' });
+      }
+      if (db.settings.googleClientId && info.aud !== db.settings.googleClientId) {
+        return sendJson(res, 401, { error: 'Google Client ID mismatch.' });
+      }
+      const email = String(info.email).trim().toLowerCase();
+      const name = String(info.name || email.split('@')[0]).trim();
+      const picture = info.picture ? String(info.picture) : '';
+      const authProvider = 'google-oauth';
 
       if (!db.staffProfiles) db.staffProfiles = {};
       const existing = db.staffProfiles[email] || {
@@ -1862,6 +1891,7 @@ const server = http.createServer(async (req, res) => {
         vehicleType: role === 'driver' ? 'Bike' : '',
         vehicleNumber: '',
         licenseNo: '',
+        bikePhotoUrl: '',
         upiId: '',
         qrImgUrl: '',
         bankAccountName: '',
@@ -1869,13 +1899,14 @@ const server = http.createServer(async (req, res) => {
         bankIfsc: '',
         bankName: '',
         monthlySalary: '',
+        approvalStatus: role === 'driver' ? 'pending' : 'approved',
         onDuty: true,
         joinedAt: Date.now()
       };
       existing.role = role;
       if (name) existing.name = name;
-      if (picture) existing.avatarUrl = picture;
-      if (body.phone) existing.phone = String(body.phone).trim();
+      if (picture && !existing.avatarUrl) existing.avatarUrl = picture;
+      if (!existing.approvalStatus) existing.approvalStatus = role === 'driver' ? 'pending' : 'approved';
       existing.authProvider = authProvider;
       existing.updatedAt = Date.now();
       db.staffProfiles[email] = existing;
@@ -1901,12 +1932,60 @@ const server = http.createServer(async (req, res) => {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) return sendJson(res, 400, { error: 'Gmail required.' });
       if (!db.staffProfiles) db.staffProfiles = {};
-      const cur = db.staffProfiles[email] || { email, role: body.role === 'driver' ? 'driver' : 'waiter', joinedAt: Date.now() };
-      const fields = ['name', 'phone', 'emergencyPhone', 'address', 'city', 'pincode', 'idProofNo', 'vehicleType', 'vehicleNumber', 'licenseNo', 'upiId', 'bankAccountName', 'bankAccountNo', 'bankIfsc', 'bankName', 'monthlySalary'];
+      const role = body.role === 'driver' ? 'driver' : 'waiter';
+      const cur = db.staffProfiles[email] || { email, role, approvalStatus: role === 'driver' ? 'pending' : 'approved', joinedAt: Date.now() };
+
+      const cleanPhone = String(body.phone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (!isValidIndianPhone(cleanPhone)) {
+        return sendJson(res, 400, { error: 'Galat Mobile Number! Sahi 10-digit Indian mobile (6, 7, 8 ya 9 se shuru) dalein.' });
+      }
+      if (body.emergencyPhone && !isValidIndianPhone(body.emergencyPhone)) {
+        return sendJson(res, 400, { error: 'Galat Emergency Mobile Number! Sahi 10-digit number dalein.' });
+      }
+      if (body.upiId && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(String(body.upiId).trim())) {
+        return sendJson(res, 400, { error: 'Galat UPI ID format! Example: name@ybl ya name@okaxis' });
+      }
+      if (body.bankAccountNo && !/^\d{9,18}$/.test(String(body.bankAccountNo).trim())) {
+        return sendJson(res, 400, { error: 'Galat Bank Account Number! 9 se 18 digits dalein.' });
+      }
+      if (body.bankIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(String(body.bankIfsc).trim())) {
+        return sendJson(res, 400, { error: 'Galat IFSC Code! Example: SBIN0001234' });
+      }
+      if (role === 'driver') {
+        const veh = String(body.vehicleNumber || '').trim().toUpperCase();
+        if (!/^[A-Z]{2}[- ]?\d{1,2}[- ]?[A-Z]{1,3}[- ]?\d{4}$/.test(veh)) {
+          return sendJson(res, 400, { error: 'Galat Bike/Vehicle Number! Example: GJ-11-AB-1234' });
+        }
+        if (!body.bikeDataUrl && !cur.bikePhotoUrl) {
+          return sendJson(res, 400, { error: 'Delivery Boy ke liye Bike Photo upload karna zaroori hai!' });
+        }
+      }
+
+      const fields = ['name', 'address', 'city', 'pincode', 'idProofNo', 'upiId', 'bankAccountName', 'bankAccountNo', 'bankIfsc', 'bankName', 'monthlySalary'];
       fields.forEach((f) => {
         if (body[f] !== undefined) cur[f] = String(body[f] || '').trim();
       });
-      if (body.role === 'driver' || body.role === 'waiter') cur.role = body.role;
+      cur.phone = cleanPhone;
+      if (body.emergencyPhone !== undefined) cur.emergencyPhone = String(body.emergencyPhone).replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (body.bankIfsc) cur.bankIfsc = String(body.bankIfsc).trim().toUpperCase();
+
+      cur.role = role;
+      if (role === 'driver') {
+        cur.vehicleType = String(body.vehicleType || cur.vehicleType || 'Bike').trim();
+        cur.vehicleNumber = String(body.vehicleNumber || '').trim().toUpperCase();
+        cur.licenseNo = String(body.licenseNo || '').trim().toUpperCase();
+        if (body.bikeDataUrl) {
+          const savedBike = saveDataUrlImage(body.bikeDataUrl, 'bike');
+          if (!savedBike) return sendJson(res, 400, { error: 'Invalid Bike photo image.' });
+          cur.bikePhotoUrl = savedBike;
+          cur.approvalStatus = 'pending';
+        }
+        if (!cur.approvalStatus) cur.approvalStatus = 'pending';
+      } else {
+        cur.vehicleType = ''; cur.vehicleNumber = ''; cur.licenseNo = ''; cur.bikePhotoUrl = '';
+        if (!cur.approvalStatus) cur.approvalStatus = 'approved';
+      }
+
       if (body.onDuty !== undefined) cur.onDuty = Boolean(body.onDuty);
       if (body.qrDataUrl) {
         const savedQr = saveDataUrlImage(body.qrDataUrl, 'staffqr');
@@ -1915,7 +1994,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (body.avatarDataUrl) {
         const savedAv = saveDataUrlImage(body.avatarDataUrl, 'staffav');
-        if (savedAv) cur.avatarUrl = savedAv;
+        if (!savedAv) return sendJson(res, 400, { error: 'Invalid Profile photo.' });
+        cur.avatarUrl = savedAv;
       }
       cur.updatedAt = Date.now();
       db.staffProfiles[email] = cur;
@@ -2011,6 +2091,57 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, call });
     }
 
+    if (pathname === '/api/waiter/accept-order' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff login required.' });
+      const ord = db.orders.find((o) => o.id === body.orderId);
+      if (!ord) return sendJson(res, 404, { error: 'Order not found.' });
+      const prof = body.staffEmail ? db.staffProfiles?.[String(body.staffEmail).trim().toLowerCase()] : null;
+      const wName = String(body.waiterName || prof?.name || 'Waiter').trim();
+      const wPhone = String(body.waiterPhone || prof?.phone || '').trim();
+      ord.servedByWaiter = wName;
+      ord.waiterPhone = wPhone;
+      ord.assignedWaiter = {
+        email: prof?.email || String(body.staffEmail || ''),
+        name: wName,
+        phone: wPhone,
+        avatarUrl: prof?.avatarUrl || ''
+      };
+      if (ord.status === 'confirmed') ord.status = 'cooking';
+      recalculateTopAndBroadcast();
+      return sendJson(res, 200, { ok: true, order: ord });
+    }
+
+    if (pathname === '/api/waiter/add-items' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff login required.' });
+      const ord = db.orders.find((o) => o.id === body.orderId);
+      if (!ord) return sendJson(res, 404, { error: 'Order not found.' });
+      const addList = Array.isArray(body.items) ? body.items : (body.name && Number(body.price) > 0 ? [{ id: body.itemId || 'extra-' + Date.now(), name: body.name, price: Number(body.price), qty: Number(body.qty || 1) }] : []);
+      if (!addList.length) return sendJson(res, 400, { error: 'Add-on item name & valid price required.' });
+      const prof = body.staffEmail ? db.staffProfiles?.[String(body.staffEmail).trim().toLowerCase()] : null;
+      const wName = String(body.waiterName || prof?.name || 'Waiter').trim();
+      if (!Array.isArray(ord.items)) ord.items = [];
+      let addedSum = 0;
+      addList.forEach((it) => {
+        const qty = Math.max(1, Number(it.qty || 1));
+        const price = Math.max(1, Number(it.price || 0));
+        addedSum += qty * price;
+        ord.items.push({ id: it.id || 'extra-' + Date.now(), name: String(it.name).trim(), price, qty, isWaiterAdded: true, addedBy: wName });
+      });
+      ord.subtotal = ord.items.reduce((s, i) => s + Number(i.price || 0) * Number(i.qty || 1), 0);
+      ord.total = Math.max(0, ord.subtotal - Number(ord.discountAmt || 0) + Number(ord.deliveryFee || 0));
+      if (!ord.servedByWaiter) ord.servedByWaiter = wName;
+      if (!ord.assignedWaiter) {
+        ord.assignedWaiter = { email: prof?.email || '', name: wName, phone: String(body.waiterPhone || prof?.phone || ''), avatarUrl: prof?.avatarUrl || '' };
+      }
+      if (!Array.isArray(ord.waiterAddLogs)) ord.waiterAddLogs = [];
+      ord.waiterAddLogs.push({ waiterName: wName, addedSum, items: addList, at: Date.now() });
+      recalculateTopAndBroadcast();
+      broadcast('waiter-added-item', { orderId: ord.id, waiterName: wName, addedSum, newTotal: ord.total });
+      return sendJson(res, 200, { ok: true, order: ord });
+    }
+
     if (pathname === '/api/waiter/serve-order' && req.method === 'POST') {
       const body = await readJsonBody(req);
       if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff PIN required.' });
@@ -2019,8 +2150,15 @@ const server = http.createServer(async (req, res) => {
       ord.status = 'served';
       ord.etaMinutes = 0;
       ord.etaEndsAt = Date.now();
+      const prof = body.staffEmail ? db.staffProfiles?.[String(body.staffEmail).trim().toLowerCase()] : null;
       if (body.waiterName) ord.servedByWaiter = String(body.waiterName).trim();
       if (body.waiterPhone) ord.waiterPhone = String(body.waiterPhone).trim();
+      ord.assignedWaiter = {
+        email: prof?.email || String(body.staffEmail || ''),
+        name: ord.servedByWaiter || prof?.name || 'Waiter',
+        phone: ord.waiterPhone || prof?.phone || '',
+        avatarUrl: prof?.avatarUrl || ''
+      };
       if (body.markPaid) ord.paymentStatus = 'paid';
       recalculateTopAndBroadcast();
       return sendJson(res, 200, { ok: true, order: ord });
@@ -2072,9 +2210,16 @@ const server = http.createServer(async (req, res) => {
     // Live Delivery Boy App Endpoints
     if (pathname === '/api/delivery/action' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff PIN required.' });
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff login required.' });
+      const dProf = getDriverProfile(body.staffEmail, body.driverName);
+      if (dProf && dProf.approvalStatus !== 'approved') {
+        return sendJson(res, 403, { error: 'Aapka Delivery Partner account Admin verification ke liye pending hai! Profile & Bike Photo ke baad Owner Approve karega.' });
+      }
       const ord = db.orders.find((o) => o.id === body.orderId);
       if (!ord) return sendJson(res, 404, { error: 'Order not found.' });
+      if (ord.orderType === 'dine-in') {
+        return sendJson(res, 400, { error: 'Table Dine-In orders Delivery Boy app ke liye nahi hain.' });
+      }
       const stage = String(body.deliveryStage || '').trim();
       const stageLabels = {
         placed: 'Order Placed',
@@ -2101,6 +2246,17 @@ const server = http.createServer(async (req, res) => {
       }
       if (body.driverName) ord.driverName = String(body.driverName).trim();
       if (body.driverPhone) ord.driverPhone = String(body.driverPhone).trim();
+      if (dProf || body.driverName) {
+        ord.driverProfile = {
+          email: dProf?.email || String(body.staffEmail || ''),
+          name: ord.driverName || dProf?.name || 'Rider',
+          phone: ord.driverPhone || dProf?.phone || '',
+          avatarUrl: dProf?.avatarUrl || '',
+          bikePhotoUrl: dProf?.bikePhotoUrl || '',
+          vehicleNumber: dProf?.vehicleNumber || '',
+          vehicleType: dProf?.vehicleType || 'Bike'
+        };
+      }
       recalculateTopAndBroadcast();
       return sendJson(res, 200, { ok: true, order: ord });
     }
@@ -2248,21 +2404,30 @@ const server = http.createServer(async (req, res) => {
     // Delivery Boy Payment Screenshot (SS) + Proof Photo + Complete Delivery
     if (pathname === '/api/delivery/proof' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff PIN required.' });
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff login required.' });
+      const dProf = getDriverProfile(body.staffEmail, body.driverName);
+      if (dProf && dProf.approvalStatus !== 'approved') {
+        return sendJson(res, 403, { error: 'Aapka Delivery Partner account Admin approval ke liye pending hai!' });
+      }
       const ord = db.orders.find((o) => o.id === body.orderId);
       if (!ord) return sendJson(res, 404, { error: 'Order not found.' });
+      if (ord.orderType === 'dine-in') return sendJson(res, 400, { error: 'Table Dine-In orders Delivery Boy app ke liye nahi hain.' });
 
       if (body.dataUrl) {
-        const match = String(body.dataUrl).match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
-        if (!match) return sendJson(res, 400, { error: 'Invalid screenshot image.' });
-        const buf = Buffer.from(match[2], 'base64');
-        if (buf.length > 5e6) return sendJson(res, 400, { error: 'Screenshot under 5 MB required.' });
-        const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
-        const proofsDir = path.join(ROOT_DIR, 'assets', 'proofs');
-        if (!fs.existsSync(proofsDir)) fs.mkdirSync(proofsDir, { recursive: true });
-        const fileName = `proof-${ord.id}-${Date.now()}.${ext}`;
-        fs.writeFileSync(path.join(proofsDir, fileName), buf);
-        ord.paymentProofImg = `assets/proofs/${fileName}`;
+        const saved = saveDataUrlImage(body.dataUrl, `proof-${ord.id}`);
+        if (!saved) return sendJson(res, 400, { error: 'Invalid screenshot image.' });
+        ord.paymentProofImg = saved;
+      }
+      if (dProf) {
+        ord.driverProfile = {
+          email: dProf.email,
+          name: body.driverName || dProf.name,
+          phone: body.driverPhone || dProf.phone,
+          avatarUrl: dProf.avatarUrl || '',
+          bikePhotoUrl: dProf.bikePhotoUrl || '',
+          vehicleNumber: dProf.vehicleNumber || '',
+          vehicleType: dProf.vehicleType || 'Bike'
+        };
       }
       if (body.paymentMethod) ord.paymentMethod = String(body.paymentMethod).trim();
       if (body.paymentRef) ord.paymentId = String(body.paymentRef).trim();
@@ -2805,6 +2970,20 @@ const server = http.createServer(async (req, res) => {
         }).catch(() => {});
       }
       return sendJson(res, 200, { ok: true, payout });
+    }
+
+    if (pathname === '/api/admin/staff/approve' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!email || !db.staffProfiles?.[email]) return sendJson(res, 404, { error: 'Staff profile not found.' });
+      const nextStatus = ['approved', 'rejected', 'pending'].includes(body.approvalStatus) ? body.approvalStatus : 'approved';
+      db.staffProfiles[email].approvalStatus = nextStatus;
+      db.staffProfiles[email].approvalNote = String(body.reason || '').trim();
+      db.staffProfiles[email].approvedAt = Date.now();
+      recalculateTopAndBroadcast();
+      broadcast('staff-approval', { email, approvalStatus: nextStatus, reason: db.staffProfiles[email].approvalNote });
+      return sendJson(res, 200, { ok: true, staffProfile: db.staffProfiles[email] });
     }
 
     if (pathname === '/api/admin/cleanup' && req.method === 'POST') {
@@ -3601,6 +3780,37 @@ server.listen(PORT, () => {
   setInterval(() => {
     refreshDailyAiCampaign(false).then(() => broadcast('state', getPublicSnapshot())).catch(() => {});
   }, 3600 * 1000);
+  setInterval(() => {
+    const now = Date.now();
+    let changed = false;
+    for (const ord of db.orders || []) {
+      if (ord.isFake || ord.status === 'served' || ord.status === 'cancelled' || ord.lateAlertSent) continue;
+      if (ord.etaEndsAt && now > Number(ord.etaEndsAt)) {
+        ord.lateAlertSent = true;
+        changed = true;
+        const label = ord.tableId ? `Table ${ord.tableId}` : (ord.orderType === 'delivery' ? 'Delivery' : 'Parcel');
+        const note = {
+          id: 'late-' + ord.id + '-' + now,
+          type: 'late-order',
+          title: `⏰ Late Order Alert: #${ord.id} (${label})`,
+          message: `${ord.customerName} ka ${label} order ETA time paar kar chuka hai — jaldi serve / deliver karein!`,
+          orderId: ord.id,
+          orderType: ord.orderType,
+          tableId: ord.tableId || null,
+          createdAt: now
+        };
+        if (!Array.isArray(db.notifications)) db.notifications = [];
+        db.notifications.unshift(note);
+        db.notifications = db.notifications.slice(0, 25);
+        broadcast('late-alert', note);
+        broadcast('notice', note);
+      }
+    }
+    if (changed) {
+      saveDb();
+      broadcast('state', getPublicSnapshot());
+    }
+  }, 30000);
   // Keep SSE connections alive across mobile networks & Render proxies
   setInterval(() => {
     for (const client of sseClients) {
