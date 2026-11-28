@@ -3,30 +3,34 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>🛵 Chatkaro Delivery Rider App</title>
+  <title>🛵 Chatkaro Delivery Rider Pro App</title>
   <meta name="theme-color" content="#ea580c" />
   <link rel="manifest" href="manifest-delivery.webmanifest" />
   <link rel="icon" href="assets/app-icon-192.png" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #09090b; color: #f8fafc; min-height: 100vh; }
-    .topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #c2410c, #ea580c); padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; box-shadow: 0 6px 20px rgba(0,0,0,0.45); }
-    .topbar h1 { margin: 0; font-size: 1.02rem; }
+    .topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #c2410c, #ea580c); padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; box-shadow: 0 6px 20px rgba(0,0,0,0.45); }
+    .topbar h1 { margin: 0; font-size: 1rem; }
     .topbar small { display: block; font-size: 0.72rem; opacity: 0.94; }
-    .btn { border: none; border-radius: 999px; padding: 8px 13px; font-weight: 800; cursor: pointer; font-family: inherit; font-size: 0.8rem; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+    .btn { border: none; border-radius: 999px; padding: 8px 13px; font-weight: 800; cursor: pointer; font-family: inherit; font-size: 0.78rem; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
     .btn-gold { background: #fbbf24; color: #111; }
     .btn-green { background: #16a34a; color: #fff; }
     .btn-blue { background: #2563eb; color: #fff; }
     .btn-purple { background: #6739b7; color: #fff; }
     .btn-dark { background: #1e293b; color: #fff; border: 1px solid #334155; }
     .btn-orange { background: #ea580c; color: #fff; }
-    .wrap { max-width: 820px; margin: 0 auto; padding: 14px; }
-    .lock-card { max-width: 380px; margin: 40px auto; background: #18181b; border: 1px solid #27272a; border-radius: 20px; padding: 24px; text-align: center; }
-    input { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid #27272a; background: #09090b; color: #fff; font-size: 0.94rem; margin: 6px 0; }
+    .wrap { max-width: 840px; margin: 0 auto; padding: 14px; }
+    .lock-card { max-width: 410px; margin: 36px auto; background: #18181b; border: 1.5px solid #27272a; border-radius: 22px; padding: 24px; text-align: center; }
+    input, select { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #27272a; background: #09090b; color: #fff; font-size: 0.92rem; margin: 5px 0; font-family: inherit; }
+    label.flbl { display: block; text-align: left; font-size: 0.76rem; color: #a1a1aa; font-weight: 700; margin-top: 6px; }
+    .alert-onboard { background: #422006; border: 1.5px solid #f59e0b; border-radius: 14px; padding: 10px 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.84rem; }
     .gps-bar { background: #18181b; border: 1.5px solid #27272a; border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .gps-bar.live { border-color: #22c55e; background: #0f1f14; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-    .order-card { background: #18181b; border: 1.5px solid #27272a; border-radius: 18px; padding: 14px; margin-bottom: 14px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+    .tabs .btn { padding: 7px 11px; font-size: 0.77rem; }
+    .order-card, .card { background: #18181b; border: 1.5px solid #27272a; border-radius: 18px; padding: 14px; margin-bottom: 12px; }
     .order-card.active-del { border-color: #ea580c; }
     .stepper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
     .step-pill { text-align: center; padding: 5px 4px; border-radius: 8px; font-size: 0.68rem; font-weight: 800; background: #27272a; color: #a1a1aa; }
@@ -37,59 +41,118 @@
     .chat-msgs { max-height: 120px; overflow-y: auto; display: grid; gap: 4px; margin-bottom: 6px; font-size: 0.8rem; }
     .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 60; display: grid; place-items: center; padding: 14px; }
     .modal-box { background: #18181b; border: 1.5px solid #ea580c; border-radius: 20px; padding: 18px; max-width: 420px; width: 100%; text-align: center; position: relative; max-height: 92vh; overflow-y: auto; }
-    .rank-pill { background: #fbbf24; color: #111; font-weight: 900; font-size: 0.74rem; padding: 5px 11px; border-radius: 999px; }
-    .score-hero { background: #18181b; border: 1.5px solid #fbbf24; border-radius: 18px; padding: 14px; margin-bottom: 12px; }
+    .rank-pill { background: #fbbf24; color: #111; font-weight: 900; font-size: 0.74rem; padding: 4px 10px; border-radius: 999px; }
+    .score-hero { background: #ffffff; color: #0f172a; border: 1.5px solid #e2e8f0; border-radius: 18px; padding: 14px; margin-bottom: 12px; }
     .score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px; margin-top: 10px; }
-    .score-stat { background: #09090b; border: 1px solid #27272a; border-radius: 12px; padding: 9px; text-align: center; }
-    .score-stat strong { display: block; font-size: 1.12rem; color: #fbbf24; }
+    .score-stat { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 9px; text-align: center; }
+    .score-stat strong { display: block; font-size: 1.08rem; color: #16a34a; }
     .lb-row { background: #18181b; border: 1px solid #27272a; border-radius: 14px; padding: 11px 13px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .lb-row.me { border-color: #fbbf24; background: #1c1917; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    @media (max-width: 540px) { .two-col { grid-template-columns: 1fr; } }
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div>
-      <h1>🛵 Chatkaro Delivery Boy App</h1>
-      <small id="statusTxt">Live Delivery Tracking • Razorpay / PhonePe QR • GPS</small>
+      <h1>🛵 Chatkaro Delivery Rider Pro App</h1>
+      <small id="statusTxt">Gmail Verified • Live Tracking • Razorpay / PhonePe QR • GPS</small>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
       <span id="riderRankBadge" class="rank-pill hidden"></span>
-      <a href="assets/app/Chatkaro-Delivery.apk" download="Chatkaro-Delivery.apk" class="btn btn-gold">🤖 Download .APK</a>
+      <a href="assets/app/Chatkaro-Delivery.apk" download="Chatkaro-Delivery.apk" class="btn btn-gold">🤖 .APK</a>
       <a href="/" class="btn btn-dark">🏠 Shop</a>
     </div>
   </header>
 
   <main class="wrap">
+    <!-- Pure Gmail Sign In (No Staff PIN Needed!) -->
     <div class="lock-card" id="lockCard">
       <div style="font-size:2.4rem;">🛵</div>
-      <h2 style="margin:6px 0;">Delivery Partner Sign In</h2>
-      <p style="color:#a1a1aa;font-size:0.86rem;">Enter Rider Name, Mobile &amp; Staff PIN (Default: 1234).</p>
+      <h2 style="margin:6px 0;">Delivery Partner Gmail Sign In</h2>
+      <p style="color:#a1a1aa;font-size:0.84rem;margin:0 0 10px;">Sirf Gmail se login karein — phone, gaadi number, live GPS, UPI/QR aur salary sab app me milega!</p>
+      <div id="dGoogleBtnWrap" class="hidden" style="display:flex;justify-content:center;margin:10px 0;"></div>
       <form id="loginForm">
-        <input type="text" id="driverNameInput" placeholder="Rider Name (e.g. Mahesh)" required />
-        <input type="tel" id="driverPhoneInput" placeholder="Rider Mobile Number" required />
-        <input type="password" id="pinInput" placeholder="Staff / Owner PIN" required />
-        <button type="submit" class="btn btn-orange" style="width:100%;justify-content:center;margin-top:8px;">Open Delivery App →</button>
+        <label class="flbl">Rider Full Name *</label>
+        <input type="text" id="gNameInput" placeholder="e.g. Mahesh Solanki" required />
+        <label class="flbl">Gmail Address (@gmail.com) *</label>
+        <input type="email" id="gEmailInput" placeholder="yourname@gmail.com" pattern="^[^\s@]+@(gmail|googlemail)\.com$" required />
+        <div class="two-col" style="margin-top:8px;">
+          <button type="button" class="btn btn-dark" id="sendOtpBtn" style="justify-content:center;">📩 Send Gmail OTP</button>
+          <button type="submit" class="btn btn-orange" style="justify-content:center;">Quick Gmail Login →</button>
+        </div>
+        <div id="otpBox" class="hidden" style="margin-top:10px;padding:10px;border:1.5px dashed #fbbf24;border-radius:12px;">
+          <input type="text" id="gOtpInput" placeholder="6-Digit OTP" maxlength="6" inputmode="numeric" />
+          <button type="button" class="btn btn-green" id="verifyOtpBtn" style="width:100%;justify-content:center;">Verify Gmail OTP ✓</button>
+        </div>
       </form>
       <p id="errMsg" style="color:#f87171;font-size:0.82rem;"></p>
     </div>
 
     <div id="appBody" class="hidden">
+      <div id="onboardBanner" class="alert-onboard hidden">
+        <span>⚠️ <strong>Apni Details Poori Karein:</strong> Mobile number, Vehicle No., Address, UPI ID / QR &amp; Bank add karein taaki live orders aur Salary mile!</span>
+        <button type="button" class="btn btn-gold" id="goProfileOnboardBtn">Complete Profile →</button>
+      </div>
+
       <div class="gps-bar" id="gpsStatusBar">
         <div>
           <strong id="gpsLabel">📍 Live GPS Location: OFF</strong>
-          <small id="gpsCoordsText" style="display:block;color:#94a3b8;font-size:0.75rem;">Customer ko live map par dikhne ke liye GPS ON karein</small>
+          <small id="gpsCoordsText" style="display:block;color:#94a3b8;font-size:0.75rem;">Customer &amp; Admin ko live map par dikhne ke liye GPS ON karein</small>
         </div>
         <button type="button" class="btn btn-green" id="toggleGpsBtn">📍 Start Live GPS</button>
       </div>
 
-      <div class="tabs" style="flex-wrap:wrap;">
-        <button type="button" class="btn btn-orange" id="tabActiveBtn">🛵 Active Deliveries</button>
-        <button type="button" class="btn btn-dark" id="tabDoneBtn">✅ Delivered History</button>
-        <button type="button" class="btn btn-dark" id="tabRankBtn">🏆 My Score &amp; Ranks</button>
+      <div class="tabs">
+        <button type="button" class="btn btn-orange" id="tabActiveBtn">🛵 Active Orders</button>
+        <button type="button" class="btn btn-dark" id="tabDoneBtn">💵 Cash &amp; History</button>
+        <button type="button" class="btn btn-dark" id="tabRankBtn">🏆 Score &amp; Ranks</button>
+        <button type="button" class="btn btn-dark" id="tabSalaryBtn">💰 Salary &amp; SS</button>
+        <button type="button" class="btn btn-dark" id="tabProfileBtn">👤 Profile &amp; Docs</button>
       </div>
+
+      <div id="cashShiftSummary" class="hidden"></div>
       <div id="ordersList"></div>
       <div id="rankBoardPane" class="hidden"></div>
+      <div id="salaryPane" class="hidden"></div>
+      <div id="profilePane" class="hidden">
+        <div class="card">
+          <strong>👤 Delivery Partner Full Details, Vehicle &amp; Salary UPI / Bank</strong>
+          <form id="dProfileForm" style="margin-top:8px;">
+            <div class="two-col">
+              <div><label class="flbl">Full Name *</label><input type="text" id="dpName" required /></div>
+              <div><label class="flbl">Mobile Number *</label><input type="tel" id="dpPhone" placeholder="10-digit Mobile No." required /></div>
+              <div><label class="flbl">Emergency Contact</label><input type="tel" id="dpEmergency" placeholder="SOS / Family Phone" /></div>
+              <div><label class="flbl">ID / Aadhar Last-4 Ref</label><input type="text" id="dpIdRef" placeholder="e.g. AADHAR-8912" /></div>
+              <div><label class="flbl">Vehicle Type</label><select id="dpVehType"><option value="Bike">🏍️ Bike</option><option value="Scooter">🛵 Scooter</option><option value="Cycle">🚲 Cycle / EV</option></select></div>
+              <div><label class="flbl">Vehicle Number *</label><input type="text" id="dpVehNo" placeholder="GJ-11-AB-1234" required /></div>
+              <div><label class="flbl">Driving License No.</label><input type="text" id="dpLicense" placeholder="DL Number" /></div>
+              <div><label class="flbl">Full Address *</label><input type="text" id="dpAddress" placeholder="Talala / Area" required /></div>
+            </div>
+            <hr style="border-color:#27272a;margin:12px 0;" />
+            <strong>💳 Salary Payment Account (UPI + QR + Bank for Owner)</strong>
+            <div class="two-col">
+              <div><label class="flbl">UPI ID (PhonePe / GPay)</label><input type="text" id="dpUpi" placeholder="mahesh@ybl" /></div>
+              <div><label class="flbl">Expected Salary (₹/Month)</label><input type="number" id="dpSalary" placeholder="15000" /></div>
+              <div><label class="flbl">Bank Holder Name</label><input type="text" id="dpBankHolder" placeholder="Account Holder" /></div>
+              <div><label class="flbl">Bank Account Number</label><input type="text" id="dpBankAcc" placeholder="Bank A/C No." /></div>
+              <div><label class="flbl">IFSC Code</label><input type="text" id="dpBankIfsc" placeholder="SBIN0001234" /></div>
+              <div><label class="flbl">Bank Name</label><input type="text" id="dpBankName" placeholder="SBI / HDFC / BOB" /></div>
+            </div>
+            <div style="margin-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <label class="btn btn-gold" style="cursor:pointer;">📷 Upload Your UPI Payment QR
+                <input type="file" id="dpQrFile" accept="image/*" hidden />
+              </label>
+              <img id="dpQrPreview" src="" alt="" class="hidden" style="width:74px;height:74px;object-fit:contain;border-radius:10px;background:#fff;padding:3px;" />
+            </div>
+            <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+              <button type="submit" class="btn btn-green" style="flex:1;justify-content:center;">💾 Save Full Profile &amp; UPI QR</button>
+              <button type="button" class="btn btn-dark" id="dSignOutBtn">🚪 Sign Out</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -127,88 +190,89 @@
     (function () {
       const $ = (id) => document.getElementById(id);
       let staffToken = sessionStorage.getItem('chatkaro_staff_token') || '';
-      let driverName = localStorage.getItem('chatkaro_driver_name') || 'Rider';
-      let driverPhone = localStorage.getItem('chatkaro_driver_phone') || '';
+      let staffEmail = localStorage.getItem('chatkaro_driver_email') || '';
+      let staffProfile = null;
+      try { staffProfile = JSON.parse(localStorage.getItem('chatkaro_driver_profile') || 'null'); } catch {}
+      let salaryPayouts = [];
+      let driverName = staffProfile?.name || localStorage.getItem('chatkaro_driver_name') || 'Rider';
+      let driverPhone = staffProfile?.phone || localStorage.getItem('chatkaro_driver_phone') || '';
       let viewTab = 'active';
-      let state = { orders: [], deliveryChats: [], settings: {} };
+      let state = { orders: [], deliveryChats: [], settings: {}, staffLeaderboard: { waiters: [], drivers: [] } };
       let gpsWatchId = null;
       let activeGpsOrderId = null;
       let lastCoords = null;
       let activePayOrder = null;
       let activePayMethod = 'upi-qr';
       let pendingProofDataUrl = '';
+      let qrPendingDataUrl = '';
 
       function esc(s) { return String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
 
       function compressProofImage(file) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
           const r = new FileReader();
           r.onload = () => {
             const img = new Image();
             img.onload = () => {
               const scale = Math.min(1, 900 / Math.max(img.width, img.height));
               const c = document.createElement('canvas');
-              c.width = Math.max(1, Math.round(img.width * scale));
-              c.height = Math.max(1, Math.round(img.height * scale));
+              c.width = Math.round(img.width * scale);
+              c.height = Math.round(img.height * scale);
               c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
               resolve(c.toDataURL('image/jpeg', 0.8));
             };
-            img.onerror = () => reject(new Error('Image load failed'));
             img.src = r.result;
           };
-          r.onerror = () => reject(new Error('File read failed'));
           r.readAsDataURL(file);
         });
       }
 
-      async function pushLocationToOrder(orderId, lat, lng, accuracy = 15, speed = 0) {
-        if (!orderId || !staffToken) return;
-        try {
-          await fetch('/api/delivery/location', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-            body: JSON.stringify({ orderId, lat, lng, accuracy, speed, driverName, driverPhone })
-          });
-        } catch {}
+      async function pushGpsToServer(orderId, coords) {
+        if (!staffToken || !coords) return;
+        lastCoords = coords;
+        $('gpsStatusBar').classList.add('live');
+        $('gpsLabel').textContent = `📡 Live GPS ON (${driverName})`;
+        $('gpsCoordsText').textContent = `Sharing: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)} • Admin & Customer Live Map Active`;
+        $('toggleGpsBtn').textContent = '🟢 Live GPS ON';
+        await fetch('/api/staff/location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          body: JSON.stringify({ email: staffEmail, role: 'driver', name: driverName, lat: coords.latitude, lng: coords.longitude })
+        }).catch(() => {});
+        const targetId = orderId || activeGpsOrderId || (state.orders || []).find((o) => o.orderType === 'delivery' && o.status !== 'served' && o.status !== 'cancelled')?.id;
+        if (!targetId) return;
+        activeGpsOrderId = targetId;
+        await fetch('/api/delivery/location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          body: JSON.stringify({ orderId: targetId, lat: coords.latitude, lng: coords.longitude, driverName, driverPhone })
+        }).catch(() => {});
       }
 
       function startLiveGps(orderId) {
         if (orderId) activeGpsOrderId = orderId;
-        if (!navigator.geolocation) {
-          $('gpsLabel').textContent = '📍 GPS not supported on this device';
+        if (!navigator.geolocation) return alert('GPS not supported on this device.');
+        if (gpsWatchId !== null) {
+          if (lastCoords) pushGpsToServer(orderId, lastCoords);
           return;
         }
-        if (gpsWatchId !== null) return;
-        $('gpsStatusBar').classList.add('live');
-        $('gpsLabel').textContent = '📍 Live GPS Sharing ACTIVE ✓';
-        $('toggleGpsBtn').textContent = '⏹ Stop GPS';
         gpsWatchId = navigator.geolocation.watchPosition(
-          (pos) => {
-            lastCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 15), speed: pos.coords.speed || 0 };
-            $('gpsCoordsText').textContent = `Live: ${lastCoords.lat.toFixed(5)}, ${lastCoords.lng.toFixed(5)} (±${lastCoords.acc}m)`;
-            const activeList = (state.orders || []).filter((o) => o.orderType === 'delivery' && o.status !== 'served' && o.status !== 'cancelled');
-            const targets = activeGpsOrderId ? [activeGpsOrderId] : activeList.slice(0, 3).map((o) => o.id);
-            targets.forEach((oid) => pushLocationToOrder(oid, lastCoords.lat, lastCoords.lng, lastCoords.acc, lastCoords.speed));
-          },
-          () => {
-            $('gpsCoordsText').textContent = 'Allow Location Permission on your phone so customer can track live!';
-          },
+          (pos) => pushGpsToServer(activeGpsOrderId, pos.coords),
+          (err) => { $('gpsCoordsText').textContent = 'GPS permission denied: ' + err.message; },
           { enableHighAccuracy: true, maximumAge: 4000, timeout: 12000 }
         );
       }
 
-      function stopLiveGps() {
+      $('toggleGpsBtn').addEventListener('click', () => {
         if (gpsWatchId !== null) {
           navigator.geolocation.clearWatch(gpsWatchId);
           gpsWatchId = null;
+          $('gpsStatusBar').classList.remove('live');
+          $('gpsLabel').textContent = '📍 Live GPS Location: OFF';
+          $('toggleGpsBtn').textContent = '📍 Start Live GPS';
+        } else {
+          startLiveGps(activeGpsOrderId);
         }
-        $('gpsStatusBar').classList.remove('live');
-        $('gpsLabel').textContent = '📍 Live GPS Location: OFF';
-        $('toggleGpsBtn').textContent = '📍 Start Live GPS';
-      }
-
-      $('toggleGpsBtn').addEventListener('click', () => {
-        if (gpsWatchId !== null) stopLiveGps(); else startLiveGps(activeGpsOrderId);
       });
 
       function buildWaShareHref(o) {
@@ -225,64 +289,116 @@
         return `https://wa.me/${cleanPhone ? '91' + cleanPhone : ownerWa}?text=${encodeURIComponent(text)}`;
       }
 
-      function render() {
-        if (!staffToken) return;
-        const drivers = state.staffLeaderboard?.drivers || [];
-        const myRec = drivers.find((d) => d.name.toLowerCase() === driverName.toLowerCase());
-        const rb = $('riderRankBadge');
-        if (myRec) {
-          rb.textContent = `🏆 Rank #${myRec.rank} • ${myRec.score} pts`;
-          rb.classList.remove('hidden');
-        } else {
-          rb.textContent = `🏆 ${driverName} • Ready`;
-          rb.classList.remove('hidden');
-        }
+      function fillProfileForm() {
+        const p = staffProfile || {};
+        $('dpName').value = p.name || driverName || '';
+        $('dpPhone').value = p.phone || driverPhone || '';
+        $('dpEmergency').value = p.emergencyPhone || '';
+        $('dpIdRef').value = p.idProofNo || '';
+        $('dpVehType').value = p.vehicleType || 'Bike';
+        $('dpVehNo').value = p.vehicleNumber || '';
+        $('dpLicense').value = p.licenseNo || '';
+        $('dpAddress').value = p.address || '';
+        $('dpSalary').value = p.monthlySalary || '';
+        $('dpUpi').value = p.upiId || '';
+        $('dpBankHolder').value = p.bankAccountName || '';
+        $('dpBankAcc').value = p.bankAccountNo || '';
+        $('dpBankIfsc').value = p.bankIfsc || '';
+        $('dpBankName').value = p.bankName || '';
+        if (p.qrImgUrl) { $('dpQrPreview').src = p.qrImgUrl; $('dpQrPreview').classList.remove('hidden'); }
+        const needsDetails = !p.phone || !p.vehicleNumber || (!p.upiId && !p.qrImgUrl && !p.bankAccountNo);
+        $('onboardBanner').classList.toggle('hidden', !needsDetails);
+      }
 
+      function render() {
+        if (!staffToken || !staffEmail) return;
+        const drivers = state.staffLeaderboard?.drivers || [];
+        const myRec = drivers.find((d) => (d.email && d.email === staffEmail) || d.name.toLowerCase() === driverName.toLowerCase());
+        const rb = $('riderRankBadge');
+        rb.textContent = myRec ? `🏆 Rank #${myRec.rank} • ${Math.min(100, myRec.score)}%` : `🏆 ${driverName}`;
+        rb.classList.remove('hidden');
+
+        // Score & Ranks
         const medals = ['🥇', '🥈', '🥉'];
         const myPct = Math.max(0, Math.min(100, Math.round(myRec ? myRec.score : 0)));
         const myArc = myPct >= 60 ? '#84cc16' : myPct >= 25 ? '#f59e0b' : '#ef4444';
         const myOff = Math.round(220 - (220 * myPct) / 100);
         $('rankBoardPane').innerHTML = `
-          <div class="score-hero" style="background:#ffffff;color:#0f172a;border-color:#e2e8f0;">
+          <div class="score-hero">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
               <strong>🏆 Rider Scoreboard (${esc(driverName)})</strong>
               <span class="rank-pill" style="background:${myRec ? esc(myRec.gradeColor) : '#2563eb'};color:#fff;">${myRec ? esc(myRec.grade) : 'Ready'}</span>
             </div>
-            <svg viewBox="0 0 180 100" style="width:185px;max-width:100%;margin:6px auto 0;display:block;">
+            <svg viewBox="0 0 180 100" style="width:180px;max-width:100%;margin:6px auto 0;display:block;">
               <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="#e5e7eb" stroke-width="14" stroke-linecap="round" />
               <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="${myArc}" stroke-width="14" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="${myOff}" />
               <text x="90" y="76" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${myPct}%</text>
               <text x="90" y="94" text-anchor="middle" font-size="9.5" font-weight="600" fill="#6b7280">Deliveries Performance</text>
             </svg>
-            <div style="text-align:center;font-size:0.82rem;color:#475569;margin-bottom:8px;">
-              Rank: <strong>#${myRec ? myRec.rank : '-'}</strong> • Total Sales: <strong>₹${myRec ? myRec.salesTotal : 0}</strong> • Rating: <strong>${myRec && myRec.avgRating ? myRec.avgRating + '★' : 'N/A'}</strong>
-            </div>
             <div class="score-grid">
-              <div class="score-stat" style="background:#f8fafc;border-color:#e2e8f0;color:#0f172a;"><span>Score</span><strong style="color:#16a34a;">${myRec ? myRec.score : 0} pts</strong></div>
-              <div class="score-stat" style="background:#f8fafc;border-color:#e2e8f0;color:#0f172a;"><span>Delivered</span><strong style="color:#16a34a;">${myRec ? myRec.ordersCount : 0}</strong></div>
-              <div class="score-stat" style="background:#f8fafc;border-color:#e2e8f0;color:#0f172a;"><span>GPS + SS Proofs</span><strong style="color:#ea580c;">${myRec ? myRec.gpsDeliveries : 0} / ${myRec ? myRec.proofCount : 0}</strong></div>
+              <div class="score-stat"><span>Rank</span><strong>#${myRec ? myRec.rank : '-'}</strong></div>
+              <div class="score-stat"><span>Total Sales</span><strong>₹${myRec ? myRec.salesTotal : 0}</strong></div>
+              <div class="score-stat"><span>Delivered</span><strong>${myRec ? myRec.ordersCount : 0}</strong></div>
+              <div class="score-stat"><span>GPS + SS Proofs</span><strong>${myRec ? myRec.gpsDeliveries : 0} / ${myRec ? myRec.proofCount : 0}</strong></div>
             </div>
           </div>
           <h3 style="margin:8px 0;">📊 All Delivery Boys Leaderboard</h3>
-          ${drivers.length ? drivers.map((d, idx) => `
-            <div class="lb-row ${d.name.toLowerCase() === driverName.toLowerCase() ? 'me' : ''}">
+          ${drivers.map((d, idx) => `
+            <div class="lb-row ${((d.email && d.email === staffEmail) || d.name.toLowerCase() === driverName.toLowerCase()) ? 'me' : ''}">
               <div>
                 <strong>${medals[idx] || '#' + d.rank} ${esc(d.name)}</strong>
                 <span class="rank-pill" style="background:${esc(d.gradeColor)};color:#fff;margin-left:6px;">${esc(d.grade)}</span>
-                <div style="font-size:0.8rem;color:#94a3b8;margin-top:3px;">Sales: ₹${d.salesTotal} (Online ₹${d.onlineSales} / Cash ₹${d.cashSales}) • Delivered: ${d.ordersCount} • SS Proofs: ${d.proofCount}${d.avgRating ? ` • ⭐ ${d.avgRating}★` : ''}</div>
+                <div style="font-size:0.8rem;color:#94a3b8;margin-top:3px;">Sales: ₹${d.salesTotal} • Delivered: ${d.ordersCount} • SS: ${d.proofCount}</div>
               </div>
-              <strong style="color:#84cc16;font-size:1.05rem;">${Math.min(100, d.score)}%</strong>
-            </div>`).join('') : '<p style="color:#a1a1aa;">Abhi koi delivery score nahi bana. Order Picked Up / Delivered karte hi live Rank &amp; Sales dikhega!</p>'}
+              <strong style="color:#84cc16;">${Math.min(100, d.score)}%</strong>
+            </div>`).join('')}
         `;
 
-        if (viewTab === 'rank') return;
+        // Salary & SS Tab
+        const totalSal = salaryPayouts.reduce((s, p) => s + Number(p.amount || 0), 0);
+        $('salaryPane').innerHTML = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+              <strong>💰 My Rider Salary &amp; Owner Payouts</strong>
+              <strong style="color:#4ade80;font-size:1.1rem;">Total Paid: ₹${totalSal}</strong>
+            </div>
+            <div style="font-size:0.82rem;color:#a1a1aa;margin-top:6px;">
+              UPI: <strong>${esc(staffProfile?.upiId || 'Not added')}</strong> • Bank A/C: <strong>${esc(staffProfile?.bankAccountNo || 'Not added')}</strong>
+              ${staffProfile?.qrImgUrl ? ' • ✅ QR Uploaded' : ' • ⚠️ Add QR in Profile Tab'}
+            </div>
+          </div>
+          ${salaryPayouts.length ? salaryPayouts.map((p) => `
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>₹${p.amount}/- • ${esc(p.monthLabel)}</strong>
+                <span class="rank-pill" style="background:#16a34a;color:#fff;">PAID (${esc((p.payMode || 'upi').toUpperCase())})</span>
+              </div>
+              <div style="font-size:0.8rem;color:#a1a1aa;margin-top:4px;">Paid by ${esc(p.paidBy || 'Het')} • ${new Date(p.paidAt).toLocaleString('en-IN')}${p.txRef ? ' • Ref: ' + esc(p.txRef) : ''}</div>
+              ${p.proofImgUrl ? `<div style="margin-top:8px;"><a href="${esc(p.proofImgUrl)}" target="_blank" rel="noopener"><img src="${esc(p.proofImgUrl)}" alt="Salary SS" style="max-height:170px;border-radius:10px;border:1px solid #22c55e;" /></a></div>` : ''}
+            </div>`).join('') : '<div class="card"><span style="color:#a1a1aa;">Abhi Owner ne koi salary record nahi ki — Profile &amp; Docs me apna UPI ID/QR add kar dein!</span></div>'}
+        `;
+
+        // Cash Shift Summary in Done Tab
+        const myDone = (state.orders || []).filter((o) => o.orderType === 'delivery' && o.status === 'served' && (!o.driverName || o.driverName.toLowerCase() === driverName.toLowerCase()));
+        const cashCollected = myDone.filter((o) => ['cod', 'cash'].includes(String(o.paymentMethod || '').toLowerCase())).reduce((s, o) => s + Number(o.total || 0), 0);
+        const onlineCollected = myDone.filter((o) => !['cod', 'cash'].includes(String(o.paymentMethod || '').toLowerCase())).reduce((s, o) => s + Number(o.total || 0), 0);
+        $('cashShiftSummary').innerHTML = `
+          <div class="card" style="border-color:#22c55e;">
+            <strong>💵 Shift Settlement Summary (${esc(driverName)})</strong>
+            <div class="score-grid" style="margin-top:8px;">
+              <div class="score-stat" style="background:#09090b;border-color:#27272a;"><span>Cash-In-Hand (COD)</span><strong style="color:#fbbf24;">₹${cashCollected}</strong></div>
+              <div class="score-stat" style="background:#09090b;border-color:#27272a;"><span>Online QR Collected</span><strong style="color:#4ade80;">₹${onlineCollected}</strong></div>
+              <div class="score-stat" style="background:#09090b;border-color:#27272a;"><span>Total Delivered</span><strong style="color:#38bdf8;">${myDone.length}</strong></div>
+            </div>
+          </div>`;
+
+        if (viewTab !== 'active' && viewTab !== 'done') return;
         const list = viewTab === 'active'
           ? (state.orders || []).filter((o) => o.orderType === 'delivery' && o.status !== 'served' && o.status !== 'cancelled')
           : (state.orders || []).filter((o) => o.orderType === 'delivery' && o.status === 'served');
 
         $('ordersList').innerHTML = list.length ? list.map((o) => {
           const st = o.deliveryStage || 'placed';
-          const s1 = true;
           const s2 = ['picked_up','on_the_way','delivered'].includes(st);
           const s3 = ['on_the_way','delivered'].includes(st);
           const s4 = st === 'delivered' || o.status === 'served';
@@ -307,11 +423,10 @@
                 ${hasCustPin ? `<br/><span style="color:#38bdf8;font-size:0.78rem;">📡 Customer GPS Pin Locked (${Number(o.customerLocation.lat).toFixed(5)}, ${Number(o.customerLocation.lng).toFixed(5)})</span>` : ''}<br/>
                 🍲 <strong>Items:</strong> ${(o.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(', ')}<br/>
                 🔐 <strong>Customer Delivery PIN:</strong> <code style="color:#fbbf24;">${esc(o.deliveryOtp || '----')}</code>
-                ${o.driverLocation ? `<br/><span style="color:#4ade80;font-size:0.78rem;">📡 Live GPS Shared (${new Date(o.driverLocation.updatedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})})</span>` : ''}
               </div>
 
               <div class="stepper">
-                <div class="step-pill ${s1 ? 'done' : ''}">1. Confirmed</div>
+                <div class="step-pill done">1. Confirmed</div>
                 <div class="step-pill ${s2 ? 'done' : ''}">2. Picked Up</div>
                 <div class="step-pill ${s3 ? 'done' : ''}">3. On the Way</div>
                 <div class="step-pill ${s4 ? 'done' : ''}">4. Delivered</div>
@@ -320,10 +435,10 @@
               <div class="actions">
                 ${cleanPhone ? `<a href="tel:+91${cleanPhone}" class="btn btn-dark">📞 Call</a>` : ''}
                 ${cleanPhone ? `<a href="https://wa.me/91${cleanPhone}" target="_blank" class="btn btn-dark">💬 WhatsApp</a>` : ''}
-                <a href="${esc(mapHref)}" target="_blank" class="btn btn-blue">${hasCustPin ? '📍 Navigate to Customer GPS' : '🗺️ Map Route'}</a>
+                <a href="${esc(mapHref)}" target="_blank" class="btn btn-blue">${hasCustPin ? '📍 Navigate Customer GPS' : '🗺️ Map Route'}</a>
                 ${!s4 ? `
                   <button type="button" class="btn btn-gold del-stage-btn" data-id="${esc(o.id)}" data-stage="picked_up">📦 Picked Up</button>
-                  <button type="button" class="btn btn-orange del-stage-btn" data-id="${esc(o.id)}" data-stage="on_the_way">🛵 Out for Delivery + GPS</button>
+                  <button type="button" class="btn btn-orange del-stage-btn" data-id="${esc(o.id)}" data-stage="on_the_way">🛵 Out + GPS</button>
                 ` : '<span style="color:#4ade80;font-weight:800;">🎉 Delivered ✓</span>'}
               </div>
 
@@ -351,59 +466,75 @@
 
       function switchDelTab(tab) {
         viewTab = tab;
-        $('ordersList').classList.toggle('hidden', tab === 'rank');
+        $('ordersList').classList.toggle('hidden', tab !== 'active' && tab !== 'done');
+        $('cashShiftSummary').classList.toggle('hidden', tab !== 'done');
         $('rankBoardPane').classList.toggle('hidden', tab !== 'rank');
-        $('tabActiveBtn').className = tab === 'active' ? 'btn btn-orange' : 'btn btn-dark';
-        $('tabDoneBtn').className = tab === 'done' ? 'btn btn-orange' : 'btn btn-dark';
-        $('tabRankBtn').className = tab === 'rank' ? 'btn btn-orange' : 'btn btn-dark';
+        $('salaryPane').classList.toggle('hidden', tab !== 'salary');
+        $('profilePane').classList.toggle('hidden', tab !== 'profile');
+        const bmap = { active: 'tabActiveBtn', done: 'tabDoneBtn', rank: 'tabRankBtn', salary: 'tabSalaryBtn', profile: 'tabProfileBtn' };
+        Object.keys(bmap).forEach((k) => { $(bmap[k]).className = k === tab ? 'btn btn-orange' : 'btn btn-dark'; });
         render();
       }
       $('tabActiveBtn').addEventListener('click', () => switchDelTab('active'));
       $('tabDoneBtn').addEventListener('click', () => switchDelTab('done'));
       $('tabRankBtn').addEventListener('click', () => switchDelTab('rank'));
+      $('tabSalaryBtn').addEventListener('click', () => { refreshMySalary(); switchDelTab('salary'); });
+      $('tabProfileBtn').addEventListener('click', () => switchDelTab('profile'));
+      $('goProfileOnboardBtn').addEventListener('click', () => switchDelTab('profile'));
+
+      async function refreshMySalary() {
+        if (!staffToken || !staffEmail) return;
+        try {
+          const r = await fetch(`/api/staff/me?email=${encodeURIComponent(staffEmail)}`, { headers: { 'x-staff-token': staffToken } });
+          const d = await r.json();
+          if (d.staffProfile) {
+            staffProfile = d.staffProfile;
+            driverName = staffProfile.name || driverName;
+            driverPhone = staffProfile.phone || driverPhone;
+            localStorage.setItem('chatkaro_driver_profile', JSON.stringify(staffProfile));
+            fillProfileForm();
+          }
+          if (Array.isArray(d.salaryPayouts)) salaryPayouts = d.salaryPayouts;
+          render();
+        } catch {}
+      }
 
       async function openDoorstepPayment(orderId, mode) {
         const o = (state.orders || []).find((x) => x.id === orderId);
         if (!o) return;
-        activePayOrder = o;
-        activePayMethod = mode;
-        pendingProofDataUrl = '';
+        activePayOrder = o; activePayMethod = mode; pendingProofDataUrl = '';
         $('rpProofPreviewWrap').classList.add('hidden');
         $('rpLinkRow').classList.add('hidden');
         $('rpRzpCheckRow').classList.add('hidden');
+        $('rpQrImg').parentElement.style.display = 'inline-block';
         $('rpSub').textContent = `Order #${o.id} • Amount: ₹${o.total}/-`;
-        $('rpQrImg').src = '';
-
         if (mode === 'razorpay-qr') {
           $('rpTitle').textContent = '💳 Razorpay Doorstep QR';
           const r = await fetch('/api/delivery/payment/razorpay-qr', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
             body: JSON.stringify({ orderId: o.id })
           });
           const d = await r.json();
-          if (!r.ok) { alert(d.error || 'Razorpay QR setup required in Admin Settings.'); return; }
-          $('rpQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(d.paymentUrl)}`;
+          if (!r.ok) return alert(d.error || 'Razorpay QR create failed');
+          $('rpQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=${encodeURIComponent(d.paymentUrl)}`;
           $('rpPayLink').href = d.paymentUrl;
           $('rpLinkRow').classList.remove('hidden');
           $('rpRzpCheckRow').classList.remove('hidden');
         } else if (mode === 'upi-qr') {
           $('rpTitle').textContent = '📱 PhonePe / UPI Doorstep QR';
           const r = await fetch('/api/delivery/payment/upi-qr', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
             body: JSON.stringify({ orderId: o.id })
           });
           const d = await r.json();
-          if (!r.ok) { alert(d.error || 'Merchant UPI ID set karein Admin Settings me.'); return; }
-          $('rpQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(d.upiUri)}`;
+          if (!r.ok) return alert(d.error || 'Merchant UPI ID set karein');
+          $('rpQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=${encodeURIComponent(d.upiUri)}`;
           $('rpPayLink').href = d.phonepeUri || d.upiUri;
           $('rpLinkRow').classList.remove('hidden');
         } else {
-          $('rpTitle').textContent = '💵 Cash on Delivery (COD) + Screenshot';
+          $('rpTitle').textContent = '💵 Cash on Delivery (COD) + SS';
           $('rpQrImg').parentElement.style.display = 'none';
         }
-        if (mode !== 'cod') $('rpQrImg').parentElement.style.display = 'inline-block';
         $('riderPayModal').classList.remove('hidden');
       }
 
@@ -415,51 +546,31 @@
         $('rpProofPreview').src = pendingProofDataUrl;
         $('rpProofPreviewWrap').classList.remove('hidden');
       });
-
       $('rpCheckRzpBtn').addEventListener('click', async () => {
         if (!activePayOrder) return;
         const r = await fetch('/api/delivery/payment/check-razorpay', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ orderId: activePayOrder.id })
         });
         const d = await r.json();
-        if (d.paid) alert('✅ Razorpay Payment Paid & Confirmed!');
-        else alert('Payment status: ' + (d.status || 'Waiting customer scan...'));
+        if (d.paid) alert('✅ Razorpay Payment Paid!'); else alert('Status: ' + (d.status || 'Waiting...'));
       });
-
       $('rpCompletePaidBtn').addEventListener('click', async () => {
         if (!activePayOrder) return;
         const btn = $('rpCompletePaidBtn');
-        btn.disabled = true;
-        btn.textContent = 'Saving Proof + Sending Bill...';
+        btn.disabled = true; btn.textContent = 'Saving Proof + Sending Bill...';
         try {
           const r = await fetch('/api/delivery/proof', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
-            body: JSON.stringify({
-              orderId: activePayOrder.id,
-              dataUrl: pendingProofDataUrl || undefined,
-              paymentMethod: activePayMethod,
-              markPaid: true,
-              markDelivered: true,
-              driverName,
-              driverPhone
-            })
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+            body: JSON.stringify({ orderId: activePayOrder.id, dataUrl: pendingProofDataUrl || undefined, paymentMethod: activePayMethod, markPaid: true, markDelivered: true, driverName, driverPhone })
           });
           const d = await r.json();
           if (!r.ok) throw new Error(d.error || 'Failed');
           $('riderPayModal').classList.add('hidden');
           const waHref = buildWaShareHref(d.order);
-          if (confirm('✅ Payment & SS saved, Royal Bill emailed! Customer WhatsApp par bhi bhejna hai?')) {
-            window.open(waHref, '_blank');
-          }
-        } catch (err) {
-          alert(err.message);
-        } finally {
-          btn.disabled = false;
-          btn.textContent = '✅ Payment Done + Mark Delivered + Send Bill';
-        }
+          if (confirm('✅ Payment & SS saved, Royal Bill emailed! Customer WhatsApp par bhi bhejna hai?')) window.open(waHref, '_blank');
+        } catch (err) { alert(err.message); }
+        finally { btn.disabled = false; btn.textContent = '✅ Payment Done + Mark Delivered + Send Bill'; }
       });
 
       $('ordersList').addEventListener('click', async (e) => {
@@ -467,12 +578,9 @@
         if (payBtn) return openDoorstepPayment(payBtn.dataset.id, payBtn.dataset.mode);
         const b = e.target.closest('.del-stage-btn');
         if (!b) return;
-        if (b.dataset.stage === 'picked_up' || b.dataset.stage === 'on_the_way') {
-          startLiveGps(b.dataset.id);
-        }
+        if (b.dataset.stage === 'picked_up' || b.dataset.stage === 'on_the_way') startLiveGps(b.dataset.id);
         await fetch('/api/delivery/action', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ orderId: b.dataset.id, deliveryStage: b.dataset.stage, driverName, driverPhone })
         });
       });
@@ -486,21 +594,73 @@
         if (!text) return;
         inp.value = '';
         await fetch('/api/delivery/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
           body: JSON.stringify({ orderId: form.dataset.id, senderRole: 'driver', senderName: driverName + ' (Rider)', text })
         });
       });
+
+      $('dpQrFile').addEventListener('change', async () => {
+        const f = $('dpQrFile').files?.[0];
+        if (!f) return;
+        qrPendingDataUrl = await compressProofImage(f);
+        $('dpQrPreview').src = qrPendingDataUrl;
+        $('dpQrPreview').classList.remove('hidden');
+      });
+
+      $('dProfileForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await fetch('/api/staff/profile', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          body: JSON.stringify({
+            email: staffEmail, role: 'driver',
+            name: $('dpName').value.trim(), phone: $('dpPhone').value.trim(), emergencyPhone: $('dpEmergency').value.trim(),
+            idProofNo: $('dpIdRef').value.trim(), vehicleType: $('dpVehType').value, vehicleNumber: $('dpVehNo').value.trim(),
+            licenseNo: $('dpLicense').value.trim(), address: $('dpAddress').value.trim(), monthlySalary: $('dpSalary').value.trim(),
+            upiId: $('dpUpi').value.trim(), bankAccountName: $('dpBankHolder').value.trim(), bankAccountNo: $('dpBankAcc').value.trim(),
+            bankIfsc: $('dpBankIfsc').value.trim(), bankName: $('dpBankName').value.trim(), qrDataUrl: qrPendingDataUrl || undefined
+          })
+        });
+        const d = await r.json();
+        if (!r.ok) return alert(d.error || 'Save failed');
+        staffProfile = d.staffProfile; driverName = staffProfile.name; driverPhone = staffProfile.phone; qrPendingDataUrl = '';
+        localStorage.setItem('chatkaro_driver_profile', JSON.stringify(staffProfile));
+        localStorage.setItem('chatkaro_driver_name', driverName);
+        localStorage.setItem('chatkaro_driver_phone', driverPhone);
+        fillProfileForm(); render();
+        alert('✅ Rider Profile, Vehicle, Mobile & Salary UPI/QR Saved!');
+      });
+
+      $('dSignOutBtn').addEventListener('click', () => {
+        sessionStorage.removeItem('chatkaro_staff_token');
+        localStorage.removeItem('chatkaro_driver_email');
+        localStorage.removeItem('chatkaro_driver_profile');
+        location.reload();
+      });
+
+      async function completeAuth(d) {
+        staffToken = d.staffToken; staffProfile = d.staffProfile; staffEmail = staffProfile.email;
+        driverName = staffProfile.name || driverName; driverPhone = staffProfile.phone || '';
+        salaryPayouts = Array.isArray(d.salaryPayouts) ? d.salaryPayouts : [];
+        sessionStorage.setItem('chatkaro_staff_token', staffToken);
+        localStorage.setItem('chatkaro_driver_email', staffEmail);
+        localStorage.setItem('chatkaro_driver_profile', JSON.stringify(staffProfile));
+        localStorage.setItem('chatkaro_driver_name', driverName);
+        localStorage.setItem('chatkaro_driver_phone', driverPhone);
+        if (d.state) state = d.state;
+        bootApp();
+      }
 
       async function bootApp() {
         $('lockCard').classList.add('hidden');
         $('appBody').classList.remove('hidden');
         const r = await fetch('/api/state');
         state = await r.json();
-        $('statusTxt').textContent = `● Live Sync • Rider: ${driverName}`;
+        $('statusTxt').textContent = `● Live Sync • ${driverName} (${staffEmail})`;
+        fillProfileForm();
+        await refreshMySalary();
         render();
         const es = new EventSource('/api/events');
-        es.addEventListener('state', (ev) => { state = JSON.parse(ev.data); render(); });
+        es.addEventListener('state', (ev) => { state = JSON.parse(ev.data); render(); refreshMySalary(); });
         es.addEventListener('delivery-chat', (ev) => {
           const m = JSON.parse(ev.data);
           if (!state.deliveryChats) state.deliveryChats = [];
@@ -509,25 +669,47 @@
         });
       }
 
-      $('loginForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        driverName = $('driverNameInput').value.trim() || 'Rider';
-        driverPhone = $('driverPhoneInput').value.trim();
-        localStorage.setItem('chatkaro_driver_name', driverName);
-        localStorage.setItem('chatkaro_driver_phone', driverPhone);
-        const r = await fetch('/api/staff/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: $('pinInput').value.trim() })
-        });
+      $('sendOtpBtn').addEventListener('click', async () => {
+        const email = $('gEmailInput').value.trim().toLowerCase();
+        const name = $('gNameInput').value.trim();
+        if (!email) return ($('errMsg').textContent = 'Enter @gmail.com address first.');
+        const r = await fetch('/api/staff/send-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, role: 'driver' }) });
         const d = await r.json();
-        if (!r.ok) { $('errMsg').textContent = d.error || 'Wrong PIN'; return; }
-        staffToken = d.staffToken;
-        sessionStorage.setItem('chatkaro_staff_token', staffToken);
-        bootApp();
+        if (!r.ok) return ($('errMsg').textContent = d.error || 'OTP failed');
+        $('errMsg').textContent = ''; $('otpBox').classList.remove('hidden');
       });
 
-      if (staffToken) bootApp();
+      $('verifyOtpBtn').addEventListener('click', async () => {
+        const r = await fetch('/api/staff/verify-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('gEmailInput').value.trim(), otp: $('gOtpInput').value.trim(), role: 'driver' }) });
+        const d = await r.json();
+        if (!r.ok) return ($('errMsg').textContent = d.error || 'Invalid OTP');
+        completeAuth(d);
+      });
+
+      $('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await fetch('/api/staff/login-gmail', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('gEmailInput').value.trim(), name: $('gNameInput').value.trim(), role: 'driver' }) });
+        const d = await r.json();
+        if (!r.ok) return ($('errMsg').textContent = d.error || 'Gmail login failed');
+        completeAuth(d);
+      });
+
+      fetch('/api/state').then((r) => r.json()).then((s) => {
+        if (s?.settings?.googleClientId && window.google?.accounts?.id) {
+          $('dGoogleBtnWrap').classList.remove('hidden');
+          window.google.accounts.id.initialize({
+            client_id: s.settings.googleClientId,
+            callback: async (resp) => {
+              const r = await fetch('/api/staff/login-gmail', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: resp.credential, role: 'driver' }) });
+              const d = await r.json();
+              if (r.ok) completeAuth(d);
+            }
+          });
+          window.google.accounts.id.renderButton($('dGoogleBtnWrap'), { theme: 'outline', size: 'large', text: 'signin_with' });
+        }
+      }).catch(() => {});
+
+      if (staffToken && staffEmail) bootApp();
     })();
   </script>
 </body>

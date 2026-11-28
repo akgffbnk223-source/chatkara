@@ -3390,6 +3390,74 @@ body.has-bg-video .hero-bg-pattern {
   gap: 0.5rem;
   align-items: center;
 }
+.about-shop-section {
+  padding: 1.5rem 0 0.35rem;
+}
+.about-shop-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  padding: 1.15rem 1.25rem;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 1rem;
+  align-items: center;
+}
+@media (max-width: 780px) {
+  .about-shop-card {
+    grid-template-columns: 1fr;
+  }
+}
+.about-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-bottom: 0.45rem;
+}
+.about-date-pill {
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fbbf24;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.about-announce {
+  margin: 0.2rem 0;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.about-shop-timings {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.9rem 1rem;
+}
+.about-time-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 0.25rem;
+}
+.about-hours-val {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+.admin-cust-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(275px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+}
+.staff-pay-panel {
+  margin-top: 0.65rem;
+  padding: 0.7rem;
+  border-radius: 12px;
+  background: rgba(22, 163, 74, 0.08);
+  border: 1px dashed #16a34a;
+}
 
 /* ==================== LIVE NEW DISH & DISCOUNT NOTIFICATION UI ==================== */
 .notif-bell-btn {

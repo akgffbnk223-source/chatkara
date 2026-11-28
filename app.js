@@ -527,6 +527,13 @@
         }
       } catch {}
     });
+    es.addEventListener('staff-location', () => {
+      try {
+        if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'staff') {
+          refreshSalesAndRenderAdmin();
+        }
+      } catch {}
+    });
     es.onerror = () => {
       $('syncStatusBadge').textContent = '● Reconnecting...';
     };
@@ -2874,6 +2881,11 @@
       const ms = Number(modalEta.dataset.endsAt) - Date.now();
       modalEta.textContent = ms > 0 ? `⏱️ Live Kitchen Countdown: ${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s` : '⏱️ Almost Ready!';
     }
+    const dtEl = $('liveShopDateTime');
+    if (dtEl) {
+      const nowDt = new Date();
+      dtEl.textContent = `📅 ${nowDt.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })} • 🕒 ${nowDt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    }
   }, 1000);
 
   function renderMyOrdersList() {
@@ -3219,6 +3231,9 @@
     try {
       const res = await api('/api/admin/sales', 'GET', null, { 'X-Admin-Token': appState.adminToken });
       appState.salesData = res.sales;
+      appState.adminStaffProfiles = Array.isArray(res.staffProfiles) ? res.staffProfiles : [];
+      appState.adminSalaryPayouts = Array.isArray(res.salaryPayouts) ? res.salaryPayouts : [];
+      appState.adminCustomersFull = Array.isArray(res.customersFull) ? res.customersFull : [];
     } catch (err) {
       if (String(err.message).toLowerCase().includes('unauth')) {
         lockAdminPanel();
@@ -4578,7 +4593,7 @@
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem;margin-top:0.65rem;">
                 <a href="${escapeHtml(a.apkUrl)}" download="${escapeHtml(a.apkFileName)}" class="btn btn-primary btn-xs" style="text-align:center;">⬇️ Download .APK</a>
                 <a href="${escapeHtml(a.webUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs" style="text-align:center;">🚀 Open Web App</a>
-                <button type="button" class="btn btn-outline btn-xs adm-wa-share-app-btn" data-app-id="${a.id}" style="grid-column:span 2;background:#16a34a;color:#fff;border-color:#16a34a;">💬 Share APK + PIN on WhatsApp</button>
+                <button type="button" class="btn btn-outline btn-xs adm-wa-share-app-btn" data-app-id="${a.id}" style="grid-column:span 2;background:#16a34a;color:#fff;border-color:#16a34a;">💬 Share APK Link on WhatsApp</button>
               </div>
             </div>`
             )
@@ -4632,91 +4647,253 @@
           const msg =
             appObj.id === 'customer'
               ? `👑 *${appState.settings.restaurantName || 'CHATKARO FOOD HUB'} — Customer App*\n📲 Download Android APK: ${appObj.apkUrl}\n🌐 Web App: ${appObj.webUrl}\nOrder fresh veg food, track live delivery & get official Het bill!`
-              : `${appObj.icon} *${appState.settings.restaurantName || 'CHATKARO FOOD HUB'} — ${appObj.title}*\n📲 Download Android APK: ${appObj.apkUrl}\n🌐 Open directly in Chrome: ${appObj.webUrl}\n🔑 Staff Login PIN: *${livePin}*`;
+              : `${appObj.icon} *${appState.settings.restaurantName || 'CHATKARO FOOD HUB'} — ${appObj.title}*\n📲 Download Android APK: ${appObj.apkUrl}\n🌐 Open in Chrome: ${appObj.webUrl}\n📧 Sign in directly using your Gmail ID inside the app!`;
           window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
         });
       });
     }
 
-    // 8. STAFF PERFORMANCE RANKS (WAITERS + DELIVERY BOYS) & 5-CANCEL COD BLOCKS
+    // 8. STAFF PERFORMANCE RANKS (WAITERS + DELIVERY BOYS), LIVE GPS, BANK/UPI/QR SALARY + FULL CUSTOMER DETAILS
     if (activeAdminTab === 'staff') {
       const lb = appState.staffLeaderboard || { waiters: [], drivers: [] };
       const waiters = Array.isArray(lb.waiters) ? lb.waiters : [];
       const drivers = Array.isArray(lb.drivers) ? lb.drivers : [];
-      const allCust = (appState.customersAll || []).filter((c) => (c.cancelCount || 0) > 0 || c.codBlocked);
+      const profiles = Array.isArray(appState.adminStaffProfiles) ? appState.adminStaffProfiles : [];
+      const payouts = Array.isArray(appState.adminSalaryPayouts) ? appState.adminSalaryPayouts : [];
+      const allCustomers = Array.isArray(appState.adminCustomersFull) && appState.adminCustomersFull.length
+        ? appState.adminCustomersFull
+        : (appState.customersAll || []);
       const rankMedals = ['🥇', '🥈', '🥉'];
 
+      const findProfile = (st, role) =>
+        profiles.find(
+          (p) =>
+            (st.email && p.email === st.email.toLowerCase()) ||
+            (p.role === role && p.name && st.name && p.name.toLowerCase() === st.name.toLowerCase())
+        ) || null;
+
       const renderStaffGaugeCard = (st, i, role) => {
+        const prof = findProfile(st, role);
         const pct = Math.max(0, Math.min(100, Math.round(st.score || 0)));
         const arcColor = pct >= 60 ? '#84cc16' : pct >= 25 ? '#f59e0b' : '#ef4444';
         const dashOff = Math.round(220 - (220 * pct) / 100);
         const subText = role === 'waiter' ? 'Service & Bell Score' : 'Delivery Score';
+        const loc = prof?.liveLocation?.lat ? prof.liveLocation : (st.liveLocation?.lat ? st.liveLocation : null);
+        const myEmail = prof?.email || st.email || '';
+        const myPayouts = payouts.filter(
+          (x) => (myEmail && x.staffEmail === myEmail) || (x.staffName && x.staffName.toLowerCase() === st.name.toLowerCase())
+        );
+        const paidTotal = myPayouts.reduce((s, x) => s + Number(x.amount || 0), 0);
         const bottomMeta = role === 'waiter'
           ? `Sales: <strong>₹${st.salesTotal}</strong> • Orders: <strong>${st.ordersCount}</strong> • Bells: <strong>${st.bellsResolved}</strong> (Fast ${st.fastBells}/Slow ${st.slowBells})`
           : `Sales: <strong>₹${st.salesTotal}</strong> • Delivered: <strong>${st.ordersCount}</strong> • SS Proofs: <strong>${st.proofCount}</strong> • GPS: <strong>${st.gpsDeliveries}</strong>`;
+
         return `
           <div class="acru-card staff-gauge-card">
             <div class="acru-card-head">
               <div>
                 <div class="acru-card-title">${rankMedals[i] || '#' + st.rank} ${escapeHtml(st.name)}</div>
-                <div class="acru-card-sub">${st.phone ? escapeHtml(st.phone) + ' • ' : ''}Rank #${st.rank}${st.avgRating ? ` • ⭐ ${st.avgRating}/5` : ''}</div>
+                <div class="acru-card-sub">${prof?.phone || st.phone ? '📞 ' + escapeHtml(prof?.phone || st.phone) + ' • ' : ''}Rank #${st.rank}${st.avgRating ? ` • ⭐ ${st.avgRating}/5` : ''}</div>
               </div>
               <span class="acru-pill-tag" style="background:${escapeHtml(st.gradeColor)};color:#fff;border-color:${escapeHtml(st.gradeColor)};">${escapeHtml(st.grade)}</span>
             </div>
-            <svg viewBox="0 0 180 100" style="width:168px;max-width:100%;margin:0.15rem auto 0;display:block;">
+
+            <svg viewBox="0 0 180 100" style="width:162px;max-width:100%;margin:0.15rem auto 0;display:block;">
               <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="#e5e7eb" stroke-width="14" stroke-linecap="round" />
               <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="${arcColor}" stroke-width="14" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="${dashOff}" />
               <text x="90" y="76" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${pct}%</text>
               <text x="90" y="94" text-anchor="middle" font-size="9.5" font-weight="600" fill="#6b7280">${subText}</text>
             </svg>
-            <div class="acru-card-sub" style="text-align:center;margin-top:0.25rem;">${bottomMeta}</div>
-            <div style="display:flex;justify-content:center;gap:0.4rem;margin-top:0.5rem;">
-              <button type="button" class="btn btn-primary btn-xs adm-staff-adj-btn" data-role="${role}" data-name="${escapeHtml(st.name)}" data-phone="${escapeHtml(st.phone)}" data-delta="10">+10 Bonus</button>
-              <button type="button" class="btn btn-danger btn-xs adm-staff-adj-btn" data-role="${role}" data-name="${escapeHtml(st.name)}" data-phone="${escapeHtml(st.phone)}" data-delta="-10">-10 Penalty</button>
+            <div class="acru-card-sub" style="text-align:center;margin-top:0.2rem;">${bottomMeta}</div>
+
+            <div class="small" style="margin-top:0.55rem;padding:0.5rem;border-radius:10px;background:rgba(15,23,42,0.06);color:#334155;display:grid;gap:0.2rem;">
+              ${myEmail ? `<div>📧 <strong>Gmail:</strong> ${escapeHtml(myEmail)}</div>` : ''}
+              ${prof?.address ? `<div>🏠 <strong>Address:</strong> ${escapeHtml(prof.address)}${prof.city ? ', ' + escapeHtml(prof.city) : ''}</div>` : ''}
+              ${prof?.idProofNo ? `<div>🪪 <strong>ID Ref:</strong> ${escapeHtml(prof.idProofNo)}${prof.emergencyPhone ? ` • SOS: ${escapeHtml(prof.emergencyPhone)}` : ''}</div>` : ''}
+              ${prof?.vehicleNumber ? `<div>🛵 <strong>Vehicle:</strong> ${escapeHtml(prof.vehicleType || 'Bike')} (${escapeHtml(prof.vehicleNumber)})</div>` : ''}
+              ${
+                loc
+                  ? `<div>📡 <strong>Live GPS:</strong> ${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)} • <a href="https://maps.google.com/?q=${loc.lat},${loc.lng}" target="_blank" rel="noopener" style="color:#ea580c;font-weight:700;">🗺️ View Live Location</a></div>`
+                  : `<div style="color:#64748b;">📡 Live GPS: Waiting for staff app GPS</div>`
+              }
+              ${
+                prof && (prof.upiId || prof.bankAccountNo || prof.qrImgUrl)
+                  ? `
+                <div style="margin-top:0.25rem;padding-top:0.25rem;border-top:1px dashed #cbd5e1;">
+                  ${prof.upiId ? `<div>💳 <strong>UPI:</strong> <code>${escapeHtml(prof.upiId)}</code> • <a href="upi://pay?pa=${encodeURIComponent(prof.upiId)}&pn=${encodeURIComponent(st.name)}" style="color:#16a34a;font-weight:700;">Pay via UPI App</a></div>` : ''}
+                  ${prof.bankAccountNo ? `<div>🏦 <strong>Bank:</strong> ${escapeHtml(prof.bankAccountName || st.name)} • A/C: <code>${escapeHtml(prof.bankAccountNo)}</code> • IFSC: <code>${escapeHtml(prof.bankIfsc || '')}</code> (${escapeHtml(prof.bankName || '')})</div>` : ''}
+                  ${prof.qrImgUrl ? `<div style="margin-top:0.3rem;display:flex;align-items:center;gap:0.5rem;"><a href="${escapeHtml(prof.qrImgUrl)}" target="_blank" rel="noopener"><img src="${escapeHtml(prof.qrImgUrl)}" alt="Staff QR" style="width:64px;height:64px;object-fit:contain;border-radius:8px;border:1px solid #cbd5e1;background:#fff;" /></a><span style="font-size:0.74rem;color:#16a34a;font-weight:700;">Staff UPI QR Uploaded ✓ (Tap to zoom)</span></div>` : ''}
+                </div>`
+                  : `<div style="color:#64748b;">💳 Staff ne abhi UPI/QR/Bank add nahi kiya</div>`
+              }
+              <div>💰 <strong>Salary Paid Total:</strong> ₹${paidTotal}${myPayouts[0]?.proofImgUrl ? ` • <a href="${escapeHtml(myPayouts[0].proofImgUrl)}" target="_blank" rel="noopener" style="color:#2563eb;font-weight:700;">📸 Latest Salary SS</a>` : ''}</div>
+            </div>
+
+            <div style="display:flex;justify-content:center;gap:0.35rem;flex-wrap:wrap;margin-top:0.55rem;">
+              <button type="button" class="btn btn-primary btn-xs adm-staff-adj-btn" data-role="${role}" data-name="${escapeHtml(st.name)}" data-phone="${escapeHtml(prof?.phone || st.phone)}" data-delta="10">+10 Bonus</button>
+              <button type="button" class="btn btn-danger btn-xs adm-staff-adj-btn" data-role="${role}" data-name="${escapeHtml(st.name)}" data-phone="${escapeHtml(prof?.phone || st.phone)}" data-delta="-10">-10 Penalty</button>
+              <button type="button" class="btn btn-outline btn-xs adm-open-salary-btn" style="background:#16a34a;color:#fff;border-color:#16a34a;" data-role="${role}" data-name="${escapeHtml(st.name)}" data-email="${escapeHtml(myEmail)}" data-upi="${escapeHtml(prof?.upiId || '')}" data-qr="${escapeHtml(prof?.qrImgUrl || '')}" data-bank="${escapeHtml(prof?.bankAccountNo ? `${prof.bankName || ''} A/C ${prof.bankAccountNo} IFSC ${prof.bankIfsc || ''}` : '')}">💸 Pay Salary + SS</button>
             </div>
           </div>`;
       };
 
       $('adminTabStaff').innerHTML = `
-        <h3>🏆 Chatkaro Staff Performance Score &amp; Ranks (Waiter + Delivery Boy)</h3>
-        <h4 style="margin:0.65rem 0 0.4rem;">🛎️ Waiter Performance &amp; Kaam Report</h4>
-        <div class="staff-gauge-grid">
-          ${waiters.length ? waiters.map((st, i) => renderStaffGaugeCard(st, i, 'waiter')).join('') : `<div class="acru-card"><span class="muted small">Abhi koi Waiter activity record nahi hui. Waiter app se bell/order handle karte hi yahan score meter aur rank live dikhega!</span></div>`}
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;">
+          <h3 style="margin:0;">🏆 Staff Performance, Live GPS, Salary &amp; Customer Directory</h3>
+          <button type="button" class="btn btn-outline btn-xs" id="admRunCleanupBtn">🧹 Clean Junk &amp; Old Temp Files</button>
         </div>
 
-        <h4 style="margin:1rem 0 0.4rem;">🛵 Delivery Boy Performance &amp; Sales</h4>
+        <h4 style="margin:0.65rem 0 0.4rem;">🛎️ Waiter Performance, Live GPS &amp; Salary</h4>
         <div class="staff-gauge-grid">
-          ${drivers.length ? drivers.map((st, i) => renderStaffGaugeCard(st, i, 'driver')).join('') : `<div class="acru-card"><span class="muted small">Abhi koi Delivery Boy activity record nahi hui. Rider app se delivery complete karte hi yahan score meter aur sales dikhega!</span></div>`}
+          ${waiters.length ? waiters.map((st, i) => renderStaffGaugeCard(st, i, 'waiter')).join('') : `<div class="acru-card"><span class="muted small">Waiter app me Gmail se login hote hi yahan Waiter ki poori details, Live GPS, Bank/UPI QR aur Score dikhega!</span></div>`}
         </div>
 
-        <h4 style="margin-top:1.1rem;">🚫 Customer 5-Cancel COD Block Monitor</h4>
-        <p class="small muted" style="margin:0.2rem 0 0.6rem;">Jo customer 5 ya zyada baar order cancel karta hai, uska Cash on Delivery (COD) automatically off ho jata hai — sirf Razorpay / PhonePe online payment chalu rehta hai.</p>
+        <h4 style="margin:1rem 0 0.4rem;">🛵 Delivery Boy Performance, Live GPS &amp; Salary</h4>
+        <div class="staff-gauge-grid">
+          ${drivers.length ? drivers.map((st, i) => renderStaffGaugeCard(st, i, 'driver')).join('') : `<div class="acru-card"><span class="muted small">Delivery app me Gmail se login hote hi yahan Rider ki poori details, Live GPS, Bank/UPI QR aur Score dikhega!</span></div>`}
+        </div>
+
+        <div id="admPaySalaryPanel" class="staff-pay-panel hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
+            <strong id="admSalTargetTitle">💸 Pay Staff Salary &amp; Upload SS</strong>
+            <button type="button" class="btn btn-outline btn-xs" id="admSalCloseBtn">✕ Close</button>
+          </div>
+          <div id="admSalPayeeInfo" class="small" style="margin-bottom:0.45rem;"></div>
+          <form id="admPaySalaryForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.45rem;">
+            <input type="hidden" id="admSalEmail" />
+            <input type="hidden" id="admSalName" />
+            <input type="hidden" id="admSalRole" />
+            <input type="number" id="admSalAmount" placeholder="Salary Amount (₹) *" min="1" required />
+            <input type="text" id="admSalMonth" placeholder="Month (e.g. Nov 2026)" value="${escapeHtml(new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }))}" />
+            <select id="admSalMode"><option value="upi">UPI / QR</option><option value="bank">Bank Transfer</option><option value="cash">Cash</option></select>
+            <input type="text" id="admSalRef" placeholder="Txn / UTR Ref No." />
+            <input type="text" id="admSalNote" placeholder="Bonus / Deduction Note" />
+            <label class="btn btn-outline btn-xs" style="cursor:pointer;display:flex;align-items:center;justify-content:center;">
+              📸 Upload Payment SS
+              <input type="file" id="admSalProofFile" accept="image/*" hidden />
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm" style="grid-column:span 2;">✅ Send Salary + Save Screenshot (SS)</button>
+          </form>
+          <small id="admSalProofLabel" class="muted"></small>
+        </div>
+
+        <h4 style="margin-top:1.1rem;">💰 Recent Staff Salary Payouts &amp; Screenshots</h4>
         <div class="admin-grid-list">
           ${
-            allCust.length
-              ? allCust
-                  .sort((a, b) => (b.cancelCount || 0) - (a.cancelCount || 0))
-                  .map(
-                    (c) => `
-                  <div class="admin-row-card">
-                    <div>
-                      <strong>${escapeHtml(c.name || c.email)}</strong> <small class="muted">(${escapeHtml(c.email)}${c.phone ? ' • ' + escapeHtml(c.phone) : ''})</small>
-                      <div class="small" style="margin-top:0.25rem;">
-                        Cancels: <strong>${c.cancelCount || 0} / 5</strong> •
-                        ${c.codBlocked ? '<span class="mini-pill" style="background:#dc2626;color:#fff;">🔒 COD BLOCKED (Online Pay Only)</span>' : '<span class="mini-pill paid">COD Allowed</span>'}
-                      </div>
+            payouts.length
+              ? payouts.slice(0, 15).map((p) => `
+                <div class="admin-row-card">
+                  <div>
+                    <strong>${escapeHtml(p.staffName)} (${p.staffRole === 'driver' ? '🛵 Rider' : '🛎️ Waiter'}) • ₹${p.amount}</strong>
+                    <div class="small muted">${escapeHtml(p.monthLabel)} • ${escapeHtml((p.payMode || 'upi').toUpperCase())}${p.txRef ? ' • Ref: ' + escapeHtml(p.txRef) : ''} • ${new Date(p.paidAt).toLocaleDateString('en-IN')}</div>
+                    ${p.note ? `<div class="small muted">${escapeHtml(p.note)}</div>` : ''}
+                  </div>
+                  ${p.proofImgUrl ? `<a href="${escapeHtml(p.proofImgUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs">📸 View Salary SS</a>` : '<span class="small muted">No SS</span>'}
+                </div>`).join('')
+              : '<div class="admin-row-card"><span class="muted">Abhi koi salary payout record nahi hua.</span></div>'
+          }
+        </div>
+
+        <h4 style="margin-top:1.1rem;">👥 Complete Customer Details &amp; 5-Cancel COD Control (${allCustomers.length})</h4>
+        <div class="admin-cust-grid">
+          ${
+            allCustomers.length
+              ? allCustomers
+                  .map((c) => {
+                    const saved = Array.isArray(c.savedAddresses) ? c.savedAddresses : [];
+                    const lastAddr = saved[0];
+                    return `
+                  <div class="admin-row-card" style="flex-direction:column;align-items:stretch;gap:0.35rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.3rem;flex-wrap:wrap;">
+                      <strong>${escapeHtml(c.name || c.email)}</strong>
+                      ${c.codBlocked ? '<span class="mini-pill" style="background:#dc2626;color:#fff;">🔒 COD Blocked</span>' : '<span class="mini-pill paid">COD Active</span>'}
                     </div>
-                    ${
-                      c.codBlocked
-                        ? `<button type="button" class="btn btn-outline btn-xs adm-unblock-cod-btn" data-email="${escapeHtml(c.email)}">🔓 Unblock COD</button>`
-                        : ''
-                    }
-                  </div>`
-                  )
+                    <div class="small muted">
+                      📧 ${escapeHtml(c.email)}<br/>
+                      📞 ${escapeHtml(c.phone || 'Not shared')}<br/>
+                      🛒 Orders: <strong>${c.ordersCount || 0}</strong> • Spent: <strong>₹${c.totalSpent || 0}</strong> • Cancels: <strong>${c.cancelCount || 0}/5</strong><br/>
+                      🍽️ Fav: ${escapeHtml(c.favoriteDish || 'Pure Veg')} • Game: ${c.bestGameScore || 0} pts
+                      ${lastAddr ? `<br/>📍 ${escapeHtml(lastAddr.fullText || lastAddr.area || '')}${lastAddr.lat ? ` • <a href="https://maps.google.com/?q=${lastAddr.lat},${lastAddr.lng}" target="_blank" rel="noopener">🗺️ GPS Pin</a>` : ''}` : ''}
+                    </div>
+                    ${c.codBlocked ? `<button type="button" class="btn btn-outline btn-xs adm-unblock-cod-btn" data-email="${escapeHtml(c.email)}">🔓 Unblock COD</button>` : ''}
+                  </div>`;
+                  })
                   .join('')
-              : '<div class="admin-row-card"><span class="muted">Abhi kisi bhi customer ke cancellations nahi hain.</span></div>'
+              : '<div class="admin-row-card"><span class="muted">Abhi koi registered customer nahi hai.</span></div>'
           }
         </div>`;
+
+      let salProofDataUrl = '';
+      $('admSalProofFile')?.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, 900 / Math.max(img.width, img.height));
+            const cv = document.createElement('canvas');
+            cv.width = Math.round(img.width * scale);
+            cv.height = Math.round(img.height * scale);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            salProofDataUrl = cv.toDataURL('image/jpeg', 0.8);
+            if ($('admSalProofLabel')) $('admSalProofLabel').textContent = `✅ Screenshot ready (${file.name})`;
+          };
+          img.src = r.result;
+        };
+        r.readAsDataURL(file);
+      });
+
+      $('adminTabStaff').querySelectorAll('.adm-open-salary-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          $('admPaySalaryPanel').classList.remove('hidden');
+          $('admSalEmail').value = btn.dataset.email || '';
+          $('admSalName').value = btn.dataset.name || '';
+          $('admSalRole').value = btn.dataset.role || 'waiter';
+          $('admSalTargetTitle').textContent = `💸 Pay Salary to ${btn.dataset.name} (${btn.dataset.role === 'driver' ? 'Delivery Boy' : 'Waiter'})`;
+          const infoParts = [];
+          if (btn.dataset.upi) infoParts.push(`UPI: <code>${escapeHtml(btn.dataset.upi)}</code> (<a href="upi://pay?pa=${encodeURIComponent(btn.dataset.upi)}&pn=${encodeURIComponent(btn.dataset.name)}" style="color:#16a34a;font-weight:700;">Open UPI App</a>)`);
+          if (btn.dataset.bank) infoParts.push(`Bank: ${escapeHtml(btn.dataset.bank)}`);
+          $('admSalPayeeInfo').innerHTML = `${infoParts.join(' • ') || 'Staff UPI/Bank details yahan dikhengi'}${btn.dataset.qr ? `<div style="margin-top:0.35rem;"><img src="${escapeHtml(btn.dataset.qr)}" alt="Staff QR" style="width:92px;height:92px;object-fit:contain;border-radius:10px;background:#fff;padding:4px;" /></div>` : ''}`;
+          $('admPaySalaryPanel').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+
+      $('admSalCloseBtn')?.addEventListener('click', () => $('admPaySalaryPanel')?.classList.add('hidden'));
+
+      $('admPaySalaryForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await api('/api/admin/staff/pay-salary', 'POST', {
+            staffEmail: $('admSalEmail').value.trim(),
+            staffName: $('admSalName').value.trim(),
+            staffRole: $('admSalRole').value,
+            amount: Number($('admSalAmount').value),
+            monthLabel: $('admSalMonth').value.trim(),
+            payMode: $('admSalMode').value,
+            txRef: $('admSalRef').value.trim(),
+            note: $('admSalNote').value.trim(),
+            dataUrl: salProofDataUrl || undefined
+          }, pinHeaders);
+          salProofDataUrl = '';
+          $('admPaySalaryPanel').classList.add('hidden');
+          showToast('💰 Salary recorded & SS sent to staff app + Gmail!');
+          refreshSalesAndRenderAdmin();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
+      $('admRunCleanupBtn')?.addEventListener('click', async () => {
+        try {
+          const r = await api('/api/admin/cleanup', 'POST', {}, pinHeaders);
+          const rep = r.report || {};
+          showToast(`🧹 Cleaned: ${rep.fakeRemoved || 0} test/fake, ${rep.oldCancelledRemoved || 0} old cancelled, ${rep.orphanProofsRemoved || 0} orphan files!`);
+          refreshSalesAndRenderAdmin();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
 
       $('adminTabStaff').querySelectorAll('.adm-staff-adj-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {

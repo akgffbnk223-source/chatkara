@@ -124,6 +124,8 @@ function createDefaultDb() {
     waiterCalls: [],
     waiterChats: [],
     deliveryChats: [],
+    staffProfiles: {},
+    salaryPayouts: [],
     staffAdjustments: { waiters: {}, drivers: {} },
     reviews: [
       {
@@ -275,6 +277,8 @@ function loadDb() {
       if (!Array.isArray(parsed.waiterCalls)) parsed.waiterCalls = [];
       if (!Array.isArray(parsed.waiterChats)) parsed.waiterChats = [];
       if (!Array.isArray(parsed.deliveryChats)) parsed.deliveryChats = [];
+      if (!parsed.staffProfiles || typeof parsed.staffProfiles !== 'object') parsed.staffProfiles = {};
+      if (!Array.isArray(parsed.salaryPayouts)) parsed.salaryPayouts = [];
       if (!parsed.staffAdjustments || typeof parsed.staffAdjustments !== 'object') {
         parsed.staffAdjustments = { waiters: {}, drivers: {} };
       }
@@ -689,6 +693,81 @@ function computeSalesAnalytics() {
   };
 }
 
+function saveDataUrlImage(dataUrl, prefix = 'img') {
+  const match = String(dataUrl || '').match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return null;
+  const buf = Buffer.from(match[2], 'base64');
+  if (buf.length > 5e6) throw new Error('Image under 5 MB required.');
+  const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+  const proofsDir = path.join(ROOT_DIR, 'assets', 'proofs');
+  if (!fs.existsSync(proofsDir)) fs.mkdirSync(proofsDir, { recursive: true });
+  const fileName = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}.${ext}`;
+  fs.writeFileSync(path.join(proofsDir, fileName), buf);
+  return `assets/proofs/${fileName}`;
+}
+
+function runAutoCleanup() {
+  const now = Date.now();
+  const report = { fakeRemoved: 0, oldCancelledRemoved: 0, orphanProofsRemoved: 0, expiredOtpsRemoved: 0 };
+  const beforeOrders = (db.orders || []).length;
+  const twoWeeksMs = 14 * 24 * 60 * 60 * 1000;
+  db.orders = (db.orders || []).filter((o) => {
+    if (o.isFake) { report.fakeRemoved++; return false; }
+    if (o.status === 'cancelled' && now - Number(o.cancelledAt || o.createdAt || now) > twoWeeksMs) {
+      report.oldCancelledRemoved++;
+      return false;
+    }
+    return true;
+  });
+  Object.keys(db.customers || {}).forEach((k) => {
+    if (db.customers[k]?.isFake) delete db.customers[k];
+  });
+  if (Array.isArray(db.notifications) && db.notifications.length > 25) db.notifications = db.notifications.slice(0, 25);
+  if (Array.isArray(db.waiterCalls) && db.waiterCalls.length > 60) db.waiterCalls = db.waiterCalls.slice(0, 60);
+  if (Array.isArray(db.waiterChats) && db.waiterChats.length > 120) db.waiterChats = db.waiterChats.slice(-120);
+  if (Array.isArray(db.deliveryChats) && db.deliveryChats.length > 120) db.deliveryChats = db.deliveryChats.slice(-120);
+  if (Array.isArray(db.chatMessages) && db.chatMessages.length > 80) db.chatMessages = db.chatMessages.slice(-80);
+  if (Array.isArray(db.salaryPayouts) && db.salaryPayouts.length > 300) db.salaryPayouts = db.salaryPayouts.slice(0, 300);
+
+  for (const [k, rec] of pendingOtps.entries()) {
+    if (!rec || now > rec.expiresAt) { pendingOtps.delete(k); report.expiredOtpsRemoved++; }
+  }
+  for (const [k, rec] of pendingPayments.entries()) {
+    if (!rec || now - Number(rec.createdAt || now) > 3600000) pendingPayments.delete(k);
+  }
+  for (const [rid, room] of gameRooms.entries()) {
+    if (room && (!room.players?.length || now - Number(room.updatedAt || now) > 7200000)) gameRooms.delete(rid);
+  }
+
+  const referenced = new Set();
+  (db.orders || []).forEach((o) => { if (o.paymentProofImg) referenced.add(path.basename(o.paymentProofImg)); });
+  (db.salaryPayouts || []).forEach((s) => { if (s.proofImgUrl) referenced.add(path.basename(s.proofImgUrl)); });
+  Object.values(db.staffProfiles || {}).forEach((sp) => {
+    if (sp.qrImgUrl) referenced.add(path.basename(sp.qrImgUrl));
+    if (sp.avatarUrl) referenced.add(path.basename(sp.avatarUrl));
+  });
+  const proofsDir = path.join(ROOT_DIR, 'assets', 'proofs');
+  if (fs.existsSync(proofsDir)) {
+    for (const f of fs.readdirSync(proofsDir)) {
+      if (!referenced.has(f)) {
+        const fp = path.join(proofsDir, f);
+        try {
+          const st = fs.statSync(fp);
+          // Only delete unreferenced temporary files older than 10 minutes
+          if (now - st.mtimeMs > 600000) {
+            fs.unlinkSync(fp);
+            report.orphanProofsRemoved++;
+          }
+        } catch {}
+      }
+    }
+  }
+  if (beforeOrders !== db.orders.length || report.fakeRemoved || report.oldCancelledRemoved) {
+    saveDb();
+  }
+  return report;
+}
+
 function getCustomerCancelStats(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail) return { cancelCount: 0, codBlocked: false };
@@ -843,19 +922,52 @@ function computeStaffLeaderboard() {
     }
   }
 
-  const finalize = (map) =>
+  // Merge registered Gmail Staff Profiles & Salary totals
+  const salaryByEmail = new Map();
+  for (const sp of db.salaryPayouts || []) {
+    const em = String(sp.staffEmail || '').toLowerCase();
+    if (em) salaryByEmail.set(em, (salaryByEmail.get(em) || 0) + Number(sp.amount || 0));
+  }
+  const profileByKey = new Map();
+  for (const prof of Object.values(db.staffProfiles || {})) {
+    const targetMap = prof.role === 'driver' ? driverMap : waiterMap;
+    const rec = ensureStaff(targetMap, prof.name || prof.email.split('@')[0], prof.phone || '');
+    if (rec) {
+      rec.email = prof.email;
+      rec.onDuty = prof.onDuty !== false;
+      rec.hasUpi = Boolean(prof.upiId || prof.qrImgUrl || prof.bankAccountNo);
+      rec.liveLocation = prof.liveLocation || null;
+      rec.totalSalaryPaid = salaryByEmail.get(prof.email.toLowerCase()) || 0;
+    }
+    if (prof.name) profileByKey.set(`${prof.role}:${prof.name.toLowerCase()}`, prof);
+  }
+
+  const finalize = (map, roleName) =>
     Array.from(map.values())
       .map((r) => {
+        const prof = (r.email && db.staffProfiles?.[r.email]) || profileByKey.get(`${roleName}:${r.key}`) || null;
         const avgRating = r.ratingCount ? Number((r.ratingSum / r.ratingCount).toFixed(1)) : 0;
         const avgResponseSec = r.responseSamples ? Math.round(r.totalResponseSec / r.responseSamples) : 0;
         const score = Math.round(r.score);
         const badge = getGradeBadge(score, avgRating, r.slowBells);
-        return { ...r, score, avgRating, avgResponseSec, grade: badge.grade, gradeColor: badge.color };
+        return {
+          ...r,
+          email: r.email || prof?.email || '',
+          phone: r.phone || prof?.phone || '',
+          onDuty: prof ? prof.onDuty !== false : false,
+          liveLocation: prof?.liveLocation || null,
+          totalSalaryPaid: prof ? (salaryByEmail.get(prof.email.toLowerCase()) || 0) : 0,
+          score,
+          avgRating,
+          avgResponseSec,
+          grade: badge.grade,
+          gradeColor: badge.color
+        };
       })
       .sort((a, b) => (b.score - a.score) || (b.salesTotal - a.salesTotal) || (b.ordersCount - a.ordersCount))
       .map((r, i) => ({ ...r, rank: i + 1 }));
 
-  return { waiters: finalize(waiterMap), drivers: finalize(driverMap) };
+  return { waiters: finalize(waiterMap, 'waiter'), drivers: finalize(driverMap, 'driver') };
 }
 
 function getPublicSnapshot() {
@@ -1637,7 +1749,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { customer: c });
     }
 
-    // Staff Auth (Waiter Bell App & Delivery Boy App)
+    // Staff Auth (Gmail Login / OTP / Google OAuth — No PIN Wall!)
     if (pathname === '/api/staff/verify' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const pin = String(body.pin || '').trim();
@@ -1647,6 +1759,210 @@ const server = http.createServer(async (req, res) => {
       const staffToken = crypto.randomBytes(20).toString('hex');
       staffTokens.add(staffToken);
       return sendJson(res, 200, { ok: true, staffToken, state: getPublicSnapshot() });
+    }
+
+    if (pathname === '/api/staff/send-otp' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const role = body.role === 'driver' ? 'driver' : 'waiter';
+      const name = String(body.name || email.split('@')[0] || 'Staff').trim();
+      if (!email || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(email)) {
+        return sendJson(res, 400, { error: 'Valid @gmail.com email address dalein.' });
+      }
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      const html = `
+        <div style="font-family:Arial,sans-serif;max-width:460px;margin:0 auto;border:2px solid #ea580c;border-radius:14px;padding:20px;background:#fffdf7;color:#111;">
+          <h2 style="margin:0 0 8px;color:#991b1b;">${role === 'driver' ? '🛵 Delivery Partner' : '🛎️ Waiter'} App Login OTP</h2>
+          <p>Namaste <strong>${name}</strong>, Chatkaro Staff App ke liye aapka 6-digit Gmail OTP:</p>
+          <div style="font-size:32px;font-weight:900;letter-spacing:8px;color:#ea580c;background:#fff7ed;padding:12px;text-align:center;border-radius:10px;margin:14px 0;">${otp}</div>
+          <p style="font-size:12px;color:#555;">Valid 10 min • Chatkaro Food Hub (Owner: ${db.settings.ownerName || 'Het'})</p>
+        </div>`;
+      const resMail = await sendEmailViaGmailOrResend({
+        to: email,
+        subject: `${otp} is your Chatkaro Staff Login OTP`,
+        html,
+        text: `Your Chatkaro Staff Login OTP is: ${otp}`
+      });
+      if (!resMail.sent) {
+        return sendJson(res, 503, { error: 'SMTP/Resend email abhi configure nahi hai — Quick Gmail Sign-In button use karein.', needsSetup: true });
+      }
+      pendingOtps.set(`staff:${role}:${email}`, { otp, name, role, expiresAt: Date.now() + 600000, attempts: 0 });
+      return sendJson(res, 200, { ok: true, message: `6-digit OTP sent to ${email}` });
+    }
+
+    if (pathname === '/api/staff/verify-otp' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const otp = String(body.otp || '').trim();
+      const role = body.role === 'driver' ? 'driver' : 'waiter';
+      const key = `staff:${role}:${email}`;
+      const rec = pendingOtps.get(key);
+      if (!rec || Date.now() > rec.expiresAt) {
+        pendingOtps.delete(key);
+        return sendJson(res, 400, { error: 'OTP expired or not requested.' });
+      }
+      rec.attempts += 1;
+      if (rec.attempts > 5) { pendingOtps.delete(key); return sendJson(res, 429, { error: 'Too many wrong attempts.' }); }
+      if (rec.otp !== otp) return sendJson(res, 401, { error: 'Incorrect 6-digit OTP!' });
+      pendingOtps.delete(key);
+
+      if (!db.staffProfiles) db.staffProfiles = {};
+      const existing = db.staffProfiles[email] || { email, role, name: rec.name || email.split('@')[0], onDuty: true, joinedAt: Date.now() };
+      existing.role = role;
+      existing.emailVerified = true;
+      existing.updatedAt = Date.now();
+      db.staffProfiles[email] = existing;
+      const staffToken = crypto.randomBytes(20).toString('hex');
+      staffTokens.add(staffToken);
+      recalculateTopAndBroadcast();
+      const payouts = (db.salaryPayouts || []).filter((s) => s.staffEmail === email);
+      return sendJson(res, 200, { ok: true, staffToken, staffProfile: existing, salaryPayouts: payouts, state: getPublicSnapshot() });
+    }
+
+    if (pathname === '/api/staff/login-gmail' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const role = body.role === 'driver' ? 'driver' : 'waiter';
+      let email = String(body.email || '').trim().toLowerCase();
+      let name = String(body.name || '').trim();
+      let picture = body.picture ? String(body.picture) : '';
+      let authProvider = 'gmail';
+
+      if (body.credential) {
+        const tokenResp = await httpsRequestJson({
+          hostname: 'oauth2.googleapis.com',
+          path: `/tokeninfo?id_token=${encodeURIComponent(String(body.credential))}`,
+          method: 'GET'
+        });
+        const info = tokenResp.data || {};
+        if (tokenResp.statusCode !== 200 || !info.email || String(info.email_verified) !== 'true') {
+          return sendJson(res, 401, { error: 'Google verification failed.' });
+        }
+        email = String(info.email).trim().toLowerCase();
+        name = String(info.name || email.split('@')[0]).trim();
+        picture = info.picture ? String(info.picture) : picture;
+        authProvider = 'google-oauth';
+      } else {
+        if (!email || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(email)) {
+          return sendJson(res, 400, { error: 'Valid @gmail.com address enter karein.' });
+        }
+        if (!name) name = email.split('@')[0];
+      }
+
+      if (!db.staffProfiles) db.staffProfiles = {};
+      const existing = db.staffProfiles[email] || {
+        email,
+        role,
+        name,
+        phone: '',
+        emergencyPhone: '',
+        address: '',
+        city: 'Talala',
+        pincode: '362150',
+        idProofNo: '',
+        vehicleType: role === 'driver' ? 'Bike' : '',
+        vehicleNumber: '',
+        licenseNo: '',
+        upiId: '',
+        qrImgUrl: '',
+        bankAccountName: '',
+        bankAccountNo: '',
+        bankIfsc: '',
+        bankName: '',
+        monthlySalary: '',
+        onDuty: true,
+        joinedAt: Date.now()
+      };
+      existing.role = role;
+      if (name) existing.name = name;
+      if (picture) existing.avatarUrl = picture;
+      if (body.phone) existing.phone = String(body.phone).trim();
+      existing.authProvider = authProvider;
+      existing.updatedAt = Date.now();
+      db.staffProfiles[email] = existing;
+
+      const staffToken = crypto.randomBytes(20).toString('hex');
+      staffTokens.add(staffToken);
+      recalculateTopAndBroadcast();
+      const payouts = (db.salaryPayouts || []).filter((s) => s.staffEmail === email);
+      return sendJson(res, 200, { ok: true, staffToken, staffProfile: existing, salaryPayouts: payouts, state: getPublicSnapshot() });
+    }
+
+    if (pathname === '/api/staff/me' && req.method === 'GET') {
+      if (!requireStaffOrAdmin(req, {})) return sendJson(res, 401, { error: 'Staff login required.' });
+      const email = String(parsedUrl.searchParams.get('email') || '').trim().toLowerCase();
+      const staffProfile = (db.staffProfiles && db.staffProfiles[email]) || null;
+      const payouts = (db.salaryPayouts || []).filter((s) => s.staffEmail === email);
+      return sendJson(res, 200, { ok: true, staffProfile, salaryPayouts: payouts });
+    }
+
+    if (pathname === '/api/staff/profile' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff login required.' });
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!email) return sendJson(res, 400, { error: 'Gmail required.' });
+      if (!db.staffProfiles) db.staffProfiles = {};
+      const cur = db.staffProfiles[email] || { email, role: body.role === 'driver' ? 'driver' : 'waiter', joinedAt: Date.now() };
+      const fields = ['name', 'phone', 'emergencyPhone', 'address', 'city', 'pincode', 'idProofNo', 'vehicleType', 'vehicleNumber', 'licenseNo', 'upiId', 'bankAccountName', 'bankAccountNo', 'bankIfsc', 'bankName', 'monthlySalary'];
+      fields.forEach((f) => {
+        if (body[f] !== undefined) cur[f] = String(body[f] || '').trim();
+      });
+      if (body.role === 'driver' || body.role === 'waiter') cur.role = body.role;
+      if (body.onDuty !== undefined) cur.onDuty = Boolean(body.onDuty);
+      if (body.qrDataUrl) {
+        const savedQr = saveDataUrlImage(body.qrDataUrl, 'staffqr');
+        if (!savedQr) return sendJson(res, 400, { error: 'Invalid QR image format.' });
+        cur.qrImgUrl = savedQr;
+      }
+      if (body.avatarDataUrl) {
+        const savedAv = saveDataUrlImage(body.avatarDataUrl, 'staffav');
+        if (savedAv) cur.avatarUrl = savedAv;
+      }
+      cur.updatedAt = Date.now();
+      db.staffProfiles[email] = cur;
+      recalculateTopAndBroadcast();
+      return sendJson(res, 200, { ok: true, staffProfile: cur });
+    }
+
+    if (pathname === '/api/staff/location' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff login required.' });
+      const email = String(body.email || '').trim().toLowerCase();
+      const lat = Number(body.lat);
+      const lng = Number(body.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return sendJson(res, 400, { error: 'Valid GPS lat/lng required.' });
+      const loc = { lat, lng, label: String(body.label || '').trim(), updatedAt: Date.now() };
+      if (email && db.staffProfiles?.[email]) {
+        db.staffProfiles[email].liveLocation = loc;
+        db.staffProfiles[email].onDuty = true;
+      }
+      saveDb();
+      broadcast('staff-location', { email, role: body.role || 'waiter', name: body.name || '', liveLocation: loc });
+      broadcast('state', getPublicSnapshot());
+      return sendJson(res, 200, { ok: true, liveLocation: loc });
+    }
+
+    if (pathname === '/api/waiter/create-order' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff login required.' });
+      const tableId = Number(body.tableId || 1);
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length) return sendJson(res, 400, { error: 'Select at least 1 dish for table order.' });
+      const guestName = String(body.customerName || `Table ${tableId} Guest`).trim();
+      const guestEmail = String(body.customerEmail || `table${tableId}@chatkaro-walkin.local`).trim().toLowerCase();
+      const order = createOrderFromPayload({
+        customerName: guestName,
+        customerEmail: guestEmail,
+        customerPhone: String(body.customerPhone || '').trim(),
+        orderType: body.orderType || 'dine-in',
+        tableId,
+        detail: String(body.detail || `Waiter Take-Order: ${body.waiterName || 'Waiter'}`).trim(),
+        items,
+        etaMinutes: 15
+      }, { paymentMethod: 'cod', paymentStatus: 'cod' });
+      order.servedByWaiter = String(body.waiterName || 'Waiter').trim();
+      order.waiterPhone = String(body.waiterPhone || '').trim();
+      recalculateTopAndBroadcast();
+      return sendJson(res, 201, { ok: true, order });
     }
 
     // Waiter Bell Calls & Table Service Chat
@@ -2430,7 +2746,73 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/admin/sales' && req.method === 'GET') {
       if (!requireAdmin(req, {})) return sendJson(res, 401, { error: 'Unauthorized.' });
-      return sendJson(res, 200, { sales: computeSalesAnalytics() });
+      const customersFull = Object.values(db.customers || {})
+        .filter((c) => !c.isFake)
+        .map((c) => {
+          const cs = getCustomerCancelStats(c.email);
+          const recentOrders = (db.orders || [])
+            .filter((o) => !o.isFake && o.customerEmail === c.email)
+            .slice(0, 6)
+            .map((o) => ({ id: o.id, total: o.total, status: o.status, orderType: o.orderType, createdAt: o.createdAt, detail: o.detail }));
+          return { ...c, cancelCount: cs.cancelCount, codBlocked: cs.codBlocked, recentOrders };
+        })
+        .sort((a, b) => (b.ordersCount || 0) - (a.ordersCount || 0));
+      return sendJson(res, 200, {
+        sales: computeSalesAnalytics(),
+        staffProfiles: Object.values(db.staffProfiles || {}),
+        salaryPayouts: db.salaryPayouts || [],
+        customersFull
+      });
+    }
+
+    if (pathname === '/api/admin/staff/pay-salary' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const staffEmail = String(body.staffEmail || '').trim().toLowerCase();
+      const staffName = String(body.staffName || 'Staff').trim();
+      const staffRole = body.staffRole === 'driver' ? 'driver' : 'waiter';
+      const amount = Number(body.amount || 0);
+      if (!amount || amount <= 0) return sendJson(res, 400, { error: 'Valid Salary amount (₹) enter karein.' });
+      let proofImgUrl = '';
+      if (body.dataUrl) {
+        const saved = saveDataUrlImage(body.dataUrl, 'salary');
+        if (!saved) return sendJson(res, 400, { error: 'Invalid payment screenshot image.' });
+        proofImgUrl = saved;
+      }
+      const payout = {
+        id: 'SAL-' + Date.now(),
+        staffEmail,
+        staffName,
+        staffRole,
+        amount,
+        monthLabel: String(body.monthLabel || new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })).trim(),
+        payMode: String(body.payMode || 'upi').trim(),
+        txRef: String(body.txRef || '').trim(),
+        note: String(body.note || '').trim(),
+        proofImgUrl,
+        paidBy: db.settings.ownerName || 'Het',
+        paidAt: Date.now()
+      };
+      if (!Array.isArray(db.salaryPayouts)) db.salaryPayouts = [];
+      db.salaryPayouts.unshift(payout);
+      recalculateTopAndBroadcast();
+      if (staffEmail && staffEmail.includes('@')) {
+        sendEmailViaGmailOrResend({
+          to: staffEmail,
+          subject: `💰 Salary Credited: ₹${amount}/- from Chatkaro Food Hub`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:460px;padding:18px;border:2px solid #16a34a;border-radius:14px;"><h2>💰 Salary Paid — ₹${amount}/-</h2><p>Namaste <strong>${staffName}</strong>, aapki <strong>${payout.monthLabel}</strong> salary bhej di gayi hai.</p><p><strong>Mode:</strong> ${payout.payMode.toUpperCase()}${payout.txRef ? ` | <strong>Ref:</strong> ${payout.txRef}` : ''}</p>${payout.note ? `<p><strong>Note:</strong> ${payout.note}</p>` : ''}<p>Owner: ${payout.paidBy} • Chatkaro Food Hub</p></div>`,
+          text: `Salary Paid: Rs.${amount} (${payout.monthLabel}) by ${payout.paidBy}`
+        }).catch(() => {});
+      }
+      return sendJson(res, 200, { ok: true, payout });
+    }
+
+    if (pathname === '/api/admin/cleanup' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const report = runAutoCleanup();
+      recalculateTopAndBroadcast();
+      return sendJson(res, 200, { ok: true, report });
     }
 
     if (pathname === '/api/admin/theme' && req.method === 'POST') {
@@ -3212,8 +3594,10 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
 
 server.listen(PORT, () => {
   console.log(`Chatkaro Food Hub live server running at http://localhost:${PORT}`);
+  runAutoCleanup();
   hydrateFromCloudGistOnBoot();
   refreshDailyAiCampaign(false).catch(() => {});
+  setInterval(() => { runAutoCleanup(); }, 6 * 3600 * 1000);
   setInterval(() => {
     refreshDailyAiCampaign(false).then(() => broadcast('state', getPublicSnapshot())).catch(() => {});
   }, 3600 * 1000);
