@@ -5104,15 +5104,15 @@
       const stLabel = gw.status === 'ready' ? 'CONNECTED 🟢' : gw.status === 'qr_ready' ? 'SCAN QR / PAIR 🟡' : gw.status === 'connecting' ? 'CONNECTING...' : 'DISCONNECTED 🔴';
 
       $('adminTabWhatsapp').innerHTML = `
-        <div class="admin-table-card" style="background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:2px solid #86efac;">
+        <div class="acru-card" style="background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:2px solid #86efac;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
               <h3 style="margin:0;color:#14532d;">📲 OpenWA WhatsApp Gateway &amp; Analytics</h3>
               <p class="muted small" style="margin:4px 0 0;">OTP Login + Auto New-Dish &amp; Discount Alerts + Order Bills + Customer Broadcast + 24×7 AI WhatsApp Chat</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <span class="tag" style="background:${stBadgeColor};color:#fff;font-weight:800;padding:6px 12px;">${stLabel}</span>
-              ${gw.connectedPhone ? `<span class="tag" style="background:#1e293b;color:#fff;">📞 +${esc(gw.connectedPhone)} ${gw.connectedName ? `(${esc(gw.connectedName)})` : ''}</span>` : ''}
+              <span class="mini-pill" style="background:${stBadgeColor};color:#fff;font-weight:800;padding:6px 12px;">${stLabel}</span>
+              ${gw.connectedPhone ? `<span class="mini-pill" style="background:#1e293b;color:#fff;">📞 +${escapeHtml(gw.connectedPhone)} ${gw.connectedName ? `(${escapeHtml(gw.connectedName)})` : ''}</span>` : ''}
             </div>
           </div>
 
@@ -5128,7 +5128,7 @@
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:14px;">
           <!-- Connection & QR / Pairing Code Box -->
-          <div class="admin-table-card">
+          <div class="acru-card">
             <h4>🔗 1. Connect WhatsApp (QR Scan ya 8-Digit Code)</h4>
             <label style="font-size:0.8rem;font-weight:700;display:block;margin-top:6px;">OpenWA Engine Mode</label>
             <select id="waModeSelect" style="width:100%;margin:4px 0 8px;">
@@ -5136,10 +5136,10 @@
               <option value="openwa-http" ${ws.mode === 'openwa-http' ? 'selected' : ''}>🖥️ External OpenWA REST Server (localhost:2785 / Custom URL)</option>
             </select>
             <div id="waExternalFields" class="${ws.mode === 'openwa-http' ? '' : 'hidden'}" style="margin-bottom:8px;padding:8px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
-              <input type="url" id="waOpenwaUrl" value="${esc(ws.openwaUrl || 'http://127.0.0.1:2785')}" placeholder="OpenWA Server URL (e.g. http://127.0.0.1:2785)" style="width:100%;margin-bottom:6px;" />
+              <input type="url" id="waOpenwaUrl" value="${escapeHtml(ws.openwaUrl || 'http://127.0.0.1:2785')}" placeholder="OpenWA Server URL (e.g. http://127.0.0.1:2785)" style="width:100%;margin-bottom:6px;" />
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
                 <input type="password" id="waOpenwaApiKey" placeholder="API Key (if set)" />
-                <input type="text" id="waOpenwaSession" value="${esc(ws.openwaSessionId || 'chatkaro')}" placeholder="Session ID" />
+                <input type="text" id="waOpenwaSession" value="${escapeHtml(ws.openwaSessionId || 'chatkaro')}" placeholder="Session ID" />
               </div>
               <p class="muted small" style="margin:6px 0 0;">Webhook URL to paste in OpenWA: <code>${window.location.origin}/api/openwa/webhook</code></p>
             </div>
@@ -5149,15 +5149,15 @@
             </div>
             <div style="display:flex;gap:6px;margin-top:8px;">
               <input type="tel" id="waPairPhoneInput" placeholder="Ya 10-digit WhatsApp No. se Pairing Code paayein" style="flex:1;" />
-              <button type="button" class="btn btn-dark" id="waPairBtn">🔢 Pair Code</button>
+              <button type="button" class="btn btn-primary" id="waPairBtn" style="background:#0f172a;border-color:#0f172a;">🔢 Pair Code</button>
             </div>
-            ${gw.lastError ? `<p style="color:#dc2626;font-size:0.8rem;margin:8px 0 0;">⚠️ ${esc(gw.lastError)}</p>` : ''}
-            ${gw.pairingCode ? `<div style="margin-top:10px;padding:12px;background:#fef3c7;border:2px dashed #f59e0b;border-radius:12px;text-align:center;"><small style="color:#92400e;font-weight:700;">WhatsApp → Linked Devices → Link with phone number me yeh code dalein:</small><div style="font-size:1.75rem;font-weight:900;letter-spacing:4px;color:#111;margin-top:4px;">${esc(gw.pairingCode)}</div></div>` : ''}
+            ${gw.lastError ? `<p style="color:#dc2626;font-size:0.8rem;margin:8px 0 0;">⚠️ ${escapeHtml(gw.lastError)}</p>` : ''}
+            ${gw.pairingCode ? `<div style="margin-top:10px;padding:12px;background:#fef3c7;border:2px dashed #f59e0b;border-radius:12px;text-align:center;"><small style="color:#92400e;font-weight:700;">WhatsApp → Linked Devices → Link with phone number me yeh code dalein:</small><div style="font-size:1.75rem;font-weight:900;letter-spacing:4px;color:#111;margin-top:4px;">${escapeHtml(gw.pairingCode)}</div></div>` : ''}
             ${gw.qrDataUrl ? `<div style="margin-top:10px;text-align:center;background:#fff;padding:12px;border-radius:12px;border:1px solid #cbd5e1;"><img src="${gw.qrDataUrl}" alt="OpenWA WhatsApp QR" style="width:220px;height:220px;border-radius:8px;" /><p class="muted small" style="margin:6px 0 0;">WhatsApp → Linked Devices → Link a Device → Scan QR</p></div>` : ''}
           </div>
 
           <!-- Automation Toggles + Custom Broadcast -->
-          <div class="admin-table-card">
+          <div class="acru-card">
             <h4>⚙️ 2. Smart Automations &amp; AI Chat</h4>
             <div style="display:grid;gap:6px;margin-top:8px;font-size:0.86rem;">
               <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoAi" ${ws.aiAutoReplyEnabled !== false ? 'checked' : ''} /> 🤖 <strong>WhatsApp AI Chat:</strong> Customers ke message par Chatkaro AI auto-reply &amp; order booking kare</label>
@@ -5165,7 +5165,7 @@
               <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoDish" ${ws.autoSendNewDish !== false ? 'checked' : ''} /> 🆕 <strong>Auto New-Dish Alert:</strong> Nayi dish add hote hi customers ko WhatsApp alert jaye</label>
               <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoBills" ${ws.autoSendBills !== false ? 'checked' : ''} /> 🧾 <strong>Auto WhatsApp Order Bill:</strong> Order place hote hi bill customer ke WhatsApp par jaye</label>
             </div>
-            <button type="button" class="btn btn-dark" id="waSaveSettingsBtn" style="margin-top:10px;">💾 Save OpenWA Settings</button>
+            <button type="button" class="btn btn-primary" id="waSaveSettingsBtn" style="margin-top:10px;background:#0f172a;border-color:#0f172a;">💾 Save OpenWA Settings</button>
 
             <hr style="margin:14px 0;border:none;border-top:1px solid #e2e8f0;" />
             <h4>📢 3. Custom Message / Bulk Broadcast Sender</h4>
@@ -5187,7 +5187,7 @@
         </div>
 
         <!-- Analytics Message Logs Table -->
-        <div class="admin-table-card" style="margin-top:14px;">
+        <div class="acru-card" style="margin-top:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
             <h4 style="margin:0;">📊 WhatsApp Message Delivery &amp; AI Chat Dashboard (${filteredLogs.length})</h4>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -5218,10 +5218,10 @@
                 ${filteredLogs.length ? filteredLogs.slice(0, 60).map((l) => `
                   <tr style="border-bottom:1px solid #f1f5f9;">
                     <td style="padding:6px;white-space:nowrap;">${new Date(l.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td>
-                    <td style="padding:6px;"><strong>${esc(l.toName || 'Guest')}</strong><br/><small class="muted">+${esc(l.toPhone)}</small></td>
-                    <td style="padding:6px;"><span class="tag">${esc(l.type)}</span></td>
-                    <td style="padding:6px;max-width:340px;">${esc(l.textPreview)}</td>
-                    <td style="padding:6px;"><span class="tag" style="background:${l.status === 'sent' ? '#dcfce7' : l.status === 'received' ? '#dbeafe' : '#fee2e2'};color:${l.status === 'sent' ? '#166534' : l.status === 'received' ? '#1e40af' : '#991b1b'};">${esc(l.status)}</span>${l.error ? `<br/><small style="color:#dc2626;">${esc(l.error)}</small>` : ''}</td>
+                    <td style="padding:6px;"><strong>${escapeHtml(l.toName || 'Guest')}</strong><br/><small class="muted">+${escapeHtml(l.toPhone)}</small></td>
+                    <td style="padding:6px;"><span class="tag">${escapeHtml(l.type)}</span></td>
+                    <td style="padding:6px;max-width:340px;">${escapeHtml(l.textPreview)}</td>
+                    <td style="padding:6px;"><span class="tag" style="background:${l.status === 'sent' ? '#dcfce7' : l.status === 'received' ? '#dbeafe' : '#fee2e2'};color:${l.status === 'sent' ? '#166534' : l.status === 'received' ? '#1e40af' : '#991b1b'};">${escapeHtml(l.status)}</span>${l.error ? `<br/><small style="color:#dc2626;">${escapeHtml(l.error)}</small>` : ''}</td>
                   </tr>
                 `).join('') : `<tr><td colspan="5" class="muted" style="padding:14px;text-align:center;">Abhi koi WhatsApp activity log nahi hai. Upar se Connect QR dabakar WhatsApp link karein!</td></tr>`}
               </tbody>
