@@ -26,7 +26,9 @@ class OpenWaGateway {
     this.broadcastProgress = { sent: 0, failed: 0, total: 0, active: false };
     this._handledMsgIds = new Set();
     this._sentMessages = new Map();
+    this._pendingAcks = new Map();
     this.lastWaDebugLog = '';
+    this.reachoutRestriction = null;
   }
 
   exportSessionSnapshot() {
@@ -112,6 +114,7 @@ class OpenWaGateway {
       connectedPhone: this.connectedPhone || '',
       connectedName: this.connectedName || '',
       lastWaDebugLog: this.lastWaDebugLog || '',
+      reachoutRestriction: this.reachoutRestriction || null,
       broadcastProgress: this.broadcastProgress
     };
   }
@@ -296,10 +299,24 @@ class OpenWaGateway {
           for (const u of updates) {
             const id = u?.key?.id;
             const st = u?.update?.status;
+            const params = u?.update?.messageStubParameters;
             if (!id || st === undefined) continue;
             // Baileys WAMessageStatus: 0=ERROR, 1=PENDING, 2=SERVER_ACK, 3=DELIVERY_ACK, 4=READ, 5=PLAYED
-            const ackStatus = st === 0 ? 'error' : st === 2 ? 'server_ack' : st === 3 ? 'delivered' : st >= 4 ? 'read' : 'pending';
-            this.onLogAck({ messageId: id, ackStatus, statusCode: st });
+            const isErr = st === 0 || st === 'ERROR';
+            const ackStatus = isErr ? 'error' : st === 2 ? 'server_ack' : st === 3 ? 'delivered' : st >= 4 ? 'read' : 'pending';
+            let errorReason = '';
+            if (isErr) {
+              const codeStr = Array.isArray(params) ? String(params[0] || '') : '';
+              errorReason = codeStr === '463'
+                ? 'WhatsApp 463: Is account par naye numbers ko message bhejne ki temporary restriction hai (ya receiver ne pehle msg nahi kiya). Established chats chalte rahenge.'
+                : (codeStr ? `WhatsApp Server Rejected (Error ${codeStr})` : 'WhatsApp server ne message reject kiya.');
+            }
+            this._pendingAcks.set(id, { ackStatus, errorReason, at: Date.now() });
+            if (this._pendingAcks.size > 400) {
+              const firstId = this._pendingAcks.keys().next().value;
+              this._pendingAcks.delete(firstId);
+            }
+            this.onLogAck({ messageId: id, ackStatus, statusCode: st, error: errorReason });
           }
         });
 
@@ -308,15 +325,21 @@ class OpenWaGateway {
           for (const r of receipts) {
             const id = r?.key?.id;
             if (!id) continue;
-            const t = r?.receipt?.receiptTimestamp ? 'delivered' : r?.receipt?.readTimestamp ? 'read' : '';
-            if (r?.receipt?.readTimestamp) this.onLogAck({ messageId: id, ackStatus: 'read' });
-            else if (t === 'delivered') this.onLogAck({ messageId: id, ackStatus: 'delivered' });
+            const ackStatus = r?.receipt?.readTimestamp ? 'read' : r?.receipt?.receiptTimestamp ? 'delivered' : '';
+            if (ackStatus) {
+              this._pendingAcks.set(id, { ackStatus, errorReason: '', at: Date.now() });
+              this.onLogAck({ messageId: id, ackStatus });
+            }
           }
         });
 
         sock.ev.on('connection.update', async (update) => {
           if (this.sock !== sock) return; // Ignore events from superseded socket
-          const { connection, lastDisconnect, qr } = update;
+          const { connection, lastDisconnect, qr, reachoutTimeLock } = update;
+          if (reachoutTimeLock) {
+            this.reachoutRestriction = reachoutTimeLock.isActive ? reachoutTimeLock : null;
+            this._setStatus(this.status);
+          }
           if (qr) {
             try {
               this.qrDataUrl = await QRCode.toDataURL(qr, { width: 260, margin: 1 });
@@ -523,7 +546,33 @@ class OpenWaGateway {
           const firstKey = this._sentMessages.keys().next().value;
           this._sentMessages.delete(firstKey);
         }
-        const entry = { ...logBase, messageId: sentMsg.key.id, ackStatus: 'server_ack', resolvedJid: jid, status: 'sent', error: '' };
+        // Wait briefly (up to 900ms) for instant server NACK (e.g. error 463 / 479) or delivery ACK
+        for (let w = 0; w < 900; w += 150) {
+          const earlyAck = this._pendingAcks.get(sentMsg.key.id);
+          if (earlyAck?.ackStatus === 'error' || earlyAck?.ackStatus === 'delivered' || earlyAck?.ackStatus === 'read') break;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        const ackInfo = this._pendingAcks.get(sentMsg.key.id);
+        if (ackInfo?.ackStatus === 'error') {
+          const entry = {
+            ...logBase,
+            messageId: sentMsg.key.id,
+            ackStatus: 'error',
+            resolvedJid: jid,
+            status: 'failed',
+            error: ackInfo.errorReason || 'WhatsApp server rejected message.'
+          };
+          this.onLog(entry);
+          return { ok: false, error: entry.error, entry };
+        }
+        const entry = {
+          ...logBase,
+          messageId: sentMsg.key.id,
+          ackStatus: ackInfo?.ackStatus || 'server_ack',
+          resolvedJid: jid,
+          status: 'sent',
+          error: ''
+        };
         this.onLog(entry);
         return { ok: true, entry };
       }

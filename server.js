@@ -645,16 +645,19 @@ const waGateway = new OpenWaGateway({
   authDir: path.join(ROOT_DIR, 'wa-session', 'default'),
   getSettings: () => db.waSettings || {},
   onLog: appendWaLog,
-  onLogAck: ({ messageId, ackStatus }) => {
+  onLogAck: ({ messageId, ackStatus, error }) => {
     if (!messageId || !Array.isArray(db.waLogs)) return;
     const item = db.waLogs.find((l) => l.messageId === messageId);
     if (!item) return;
     const rank = { error: 9, pending: 1, server_ack: 2, delivered: 3, read: 4 };
     if ((rank[ackStatus] || 0) > (rank[item.ackStatus] || 0) || ackStatus === 'error') {
       item.ackStatus = ackStatus;
-      if (ackStatus === 'error') item.status = 'failed';
+      if (ackStatus === 'error') {
+        item.status = 'failed';
+        if (error) item.error = error;
+      }
       saveDb();
-      broadcast('wa-log-ack', { id: item.id, messageId, ackStatus, status: item.status });
+      broadcast('wa-log-ack', { id: item.id, messageId, ackStatus, status: item.status, error: item.error || '' });
     }
   },
   onStatusChange: (st) => {

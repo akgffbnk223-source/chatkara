@@ -579,6 +579,7 @@
           if (item) {
             item.ackStatus = ack.ackStatus;
             if (ack.status) item.status = ack.status;
+            if (ack.error) item.error = ack.error;
             if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'whatsapp') {
               renderAdminDashboard();
             }
@@ -5375,6 +5376,15 @@
             ${makeScoreGauge('🤖 AI Chat Score', `${Number(st.aiReplies || 0)} AI Replies / ${Number(st.totalIncoming || 0)} In`, aiReplyScore, '#2563eb', `Offers: ${Number(st.discountSent || 0)} • Bills: ${Number(st.billSent || 0)}`)}
             ${makeScoreGauge('📡 Session & Reach', `${Number(st.customerAudienceCount || 0)} Cust • ${Number(st.staffAudienceCount || 0)} Staff`, healthScore, gw.status === 'ready' ? '#16a34a' : '#f59e0b', gw.status === 'ready' ? 'WhatsApp Linked Active' : 'Scan QR / Pair')}
           </div>
+          ${gw.reachoutRestriction?.isActive || String(gw.lastWaDebugLog || '').includes('463') ? `
+          <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#fef2f2;border:1.5px solid #fca5a5;color:#991b1b;font-size:0.82rem;">
+            <strong>🚨 WhatsApp Error 463 (Account Restriction / Missing Privacy Token):</strong><br/>
+            Is WhatsApp account (<code>+${escapeHtml(gw.connectedPhone || '')}</code>) par WhatsApp ne abhi <strong>naye / unsaved numbers ko pehla message bhejne par temporary rok</strong> lagayi hui hai!
+            <ul style="margin:5px 0 0 18px;padding:0;">
+              <li>Jinko message bhejna hai, unhe bolein wo pehle aapke number (<code>+${escapeHtml(gw.connectedPhone || '')}</code>) par WhatsApp me <strong>"Hi"</strong> bhejein — uske baad sabhi AI replies aur bills 100% deliver honge.</li>
+              <li>Ya Admin Panel me koi <strong>normal unrestricted WhatsApp number</strong> Logout karke QR scan kar lein!</li>
+            </ul>
+          </div>` : ''}
           ${gw.lastWaDebugLog ? `<div class="small" style="margin-top:8px;color:#475569;background:rgba(255,255,255,0.75);padding:6px 10px;border-radius:8px;">🛠️ Engine Info: <code>${escapeHtml(gw.lastWaDebugLog)}</code></div>` : ''}
         </div>
 
