@@ -570,6 +570,18 @@
         }
       } catch {}
     });
+    es.addEventListener('ai-log', (ev) => {
+      try {
+        const rec = JSON.parse(ev.data);
+        if (appState.aiDash) {
+          appState.aiDash.conversations = [rec, ...(appState.aiDash.conversations || [])].slice(0, 150);
+          appState.aiDashLoadedAt = 0; // force fresh stats next check
+          if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'ai') {
+            renderAdminDashboard();
+          }
+        }
+      } catch {}
+    });
     es.onerror = () => {
       $('syncStatusBadge').textContent = '● Reconnecting...';
     };
@@ -1567,7 +1579,19 @@
     renderCart();
     if (delta > 0 && dish) showToast(`Added ${dish.name}`);
   }
+  function getLocalAiTierInfo() {
+    const spent = Number(appState.user?.totalSpent || 0);
+    if (spent >= 3000) return { tier: '👑 Royal VIP', code: 'AIROYAL20', pct: 20, spent, nextTarget: 0, nextLabel: 'Max VIP Unlocked!' };
+    if (spent >= 1500) return { tier: '🥇 Gold Foodie', code: 'AIGOLD15', pct: 15, spent, nextTarget: 3000 - spent, nextLabel: 'Royal VIP (20% OFF)' };
+    if (spent >= 500) return { tier: '🥈 Silver Foodie', code: 'AISILVER12', pct: 12, spent, nextTarget: 1500 - spent, nextLabel: 'Gold Foodie (15% OFF)' };
+    return { tier: '🌱 Starter Foodie', code: 'AIWELCOME8', pct: 8, spent, nextTarget: Math.max(1, 500 - spent), nextLabel: 'Silver Foodie (12% OFF)' };
+  }
   function getDiscountPercent(code) {
+    const spent = Number(appState.user?.totalSpent || 0);
+    if (code === 'AIROYAL20' && spent >= 3000) return 20;
+    if (code === 'AIGOLD15' && spent >= 1500) return 15;
+    if (code === 'AISILVER12' && spent >= 500) return 12;
+    if (code === 'AIWELCOME8') return 8;
     if (code === 'CHATKARO20' && appState.unlockedCoupons.includes('CHATKARO20')) return 20;
     if (code === 'CHATKARO10' && appState.unlockedCoupons.includes('CHATKARO10')) return 10;
     if (code === 'WELCOME5') return 5;
@@ -2203,8 +2227,20 @@
             : `<input type="text" id="custDetail" placeholder="Cooking notes (e.g. Less spicy)" />`
         }
       </div>
+      ${(() => {
+        const tierInfo = getLocalAiTierInfo();
+        const tryDish = appState.menu.find((m) => m.available !== false && m.bestseller && !appState.cart.some((c) => c.id === m.id)) || appState.menu.find((m) => m.available !== false);
+        return `
+        <div style="margin:0.45rem 0;padding:0.55rem 0.7rem;border-radius:10px;background:rgba(22,163,74,0.1);border:1px solid rgba(22,163,74,0.35);font-size:0.78rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span>🤖 <strong>${tierInfo.tier}</strong> (₹${tierInfo.spent} shopped): <strong>${tierInfo.code} (${tierInfo.pct}% OFF)</strong></span>
+            ${appState.promoCode !== tierInfo.code ? `<button type="button" class="btn btn-primary btn-xs apply-ai-perk-btn" data-code="${tierInfo.code}">Apply ${tierInfo.pct}% OFF</button>` : `<span style="color:#16a34a;font-weight:700;">✓ Applied</span>`}
+          </div>
+          ${tryDish ? `<div class="muted small" style="margin-top:3px;">🍽️ Aaj Ye Try Karein: <strong>${escapeHtml(tryDish.name)}</strong> (₹${tryDish.price})</div>` : ''}
+        </div>`;
+      })()}
       <div class="promo-row">
-        <input type="text" id="promoInput" placeholder="Promo (WELCOME5 / CHATKARO10)" value="${escapeHtml(appState.promoCode)}" />
+        <input type="text" id="promoInput" placeholder="Promo (AIWELCOME8 / WELCOME5 / CHATKARO10)" value="${escapeHtml(appState.promoCode)}" />
         <button type="button" class="btn btn-outline btn-sm" id="applyPromoBtn">Apply</button>
       </div>
       ${
@@ -3542,7 +3578,7 @@
         <small>Served: ${sales.servedOrdersCount} • Menu: ${appState.menu.length}</small>
       </div>`;
 
-    ['Sales', 'Orders', 'Menu', 'Ads', 'Tables', 'Photos', 'Reviews', 'Chat', 'Apps', 'Staff', 'Whatsapp', 'Colors'].forEach((name) => {
+    ['Sales', 'Orders', 'Menu', 'Ads', 'Tables', 'Photos', 'Reviews', 'Chat', 'Apps', 'Staff', 'Ai', 'Whatsapp', 'Colors'].forEach((name) => {
       $('adminTab' + name)?.classList.toggle('hidden', activeAdminTab !== name.toLowerCase());
     });
 
@@ -4877,20 +4913,34 @@
           </div>`;
       };
 
+      const staffSub = appState.staffSubDash || 'all';
       $('adminTabStaff').innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;">
-          <h3 style="margin:0;">🏆 Staff Performance, Live GPS, Salary &amp; Customer Directory</h3>
+          <h3 style="margin:0;">🏆 Staff, Delivery Riders &amp; Customer Dashboards</h3>
           <button type="button" class="btn btn-outline btn-xs" id="admRunCleanupBtn">🧹 Clean Junk &amp; Old Temp Files</button>
         </div>
-
-        <h4 style="margin:0.65rem 0 0.4rem;">🛎️ Waiter Performance, Live GPS &amp; Salary</h4>
-        <div class="staff-gauge-grid">
-          ${waiters.length ? waiters.map((st, i) => renderStaffGaugeCard(st, i, 'waiter')).join('') : `<div class="acru-card"><span class="muted small">Waiter app me Gmail se login hote hi yahan Waiter ki poori details, Live GPS, Bank/UPI QR aur Score dikhega!</span></div>`}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0.85rem;">
+          ${[
+            ['all', '📊 All Together'],
+            ['waiters', `🛎️ Waiter Dashboard (${waiters.length})`],
+            ['drivers', `🛵 Delivery Boy Dashboard (${drivers.length})`],
+            ['salary', `💰 Salary & Payouts (${payouts.length})`],
+            ['customers', `👥 Customer Directory (${allCustomers.length})`]
+          ].map(([k, lbl]) => `<button type="button" class="btn ${staffSub === k ? 'btn-primary' : 'btn-outline'} btn-xs adm-staff-sub-btn" data-ssub="${k}">${lbl}</button>`).join('')}
         </div>
 
-        <h4 style="margin:1rem 0 0.4rem;">🛵 Delivery Boy Performance, Live GPS &amp; Salary</h4>
-        <div class="staff-gauge-grid">
-          ${drivers.length ? drivers.map((st, i) => renderStaffGaugeCard(st, i, 'driver')).join('') : `<div class="acru-card"><span class="muted small">Delivery app me Gmail se login hote hi yahan Rider ki poori details, Live GPS, Bank/UPI QR aur Score dikhega!</span></div>`}
+        <div class="${staffSub === 'all' || staffSub === 'waiters' ? '' : 'hidden'}">
+          <h4 style="margin:0.65rem 0 0.4rem;">🛎️ Waiter Performance, Live GPS &amp; Salary</h4>
+          <div class="staff-gauge-grid">
+            ${waiters.length ? waiters.map((st, i) => renderStaffGaugeCard(st, i, 'waiter')).join('') : `<div class="acru-card"><span class="muted small">Waiter app me login hote hi yahan Waiter ki poori details, Live GPS, Bank/UPI QR aur Score dikhega!</span></div>`}
+          </div>
+        </div>
+
+        <div class="${staffSub === 'all' || staffSub === 'drivers' ? '' : 'hidden'}">
+          <h4 style="margin:1rem 0 0.4rem;">🛵 Delivery Boy Performance, Live GPS &amp; Salary</h4>
+          <div class="staff-gauge-grid">
+            ${drivers.length ? drivers.map((st, i) => renderStaffGaugeCard(st, i, 'driver')).join('') : `<div class="acru-card"><span class="muted small">Delivery app me login hote hi yahan Rider ki poori details, Live GPS, Bank/UPI QR aur Score dikhega!</span></div>`}
+          </div>
         </div>
 
         <div id="admPaySalaryPanel" class="staff-pay-panel hidden">
@@ -4917,51 +4967,62 @@
           <small id="admSalProofLabel" class="muted"></small>
         </div>
 
-        <h4 style="margin-top:1.1rem;">💰 Recent Staff Salary Payouts &amp; Screenshots</h4>
-        <div class="admin-grid-list">
-          ${
-            payouts.length
-              ? payouts.slice(0, 15).map((p) => `
-                <div class="admin-row-card">
-                  <div>
-                    <strong>${escapeHtml(p.staffName)} (${p.staffRole === 'driver' ? '🛵 Rider' : '🛎️ Waiter'}) • ₹${p.amount}</strong>
-                    <div class="small muted">${escapeHtml(p.monthLabel)} • ${escapeHtml((p.payMode || 'upi').toUpperCase())}${p.txRef ? ' • Ref: ' + escapeHtml(p.txRef) : ''} • ${new Date(p.paidAt).toLocaleDateString('en-IN')}</div>
-                    ${p.note ? `<div class="small muted">${escapeHtml(p.note)}</div>` : ''}
-                  </div>
-                  ${p.proofImgUrl ? `<a href="${escapeHtml(p.proofImgUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs">📸 View Salary SS</a>` : '<span class="small muted">No SS</span>'}
-                </div>`).join('')
-              : '<div class="admin-row-card"><span class="muted">Abhi koi salary payout record nahi hua.</span></div>'
-          }
+        <div class="${staffSub === 'all' || staffSub === 'salary' ? '' : 'hidden'}">
+          <h4 style="margin-top:1.1rem;">💰 Recent Staff Salary Payouts &amp; Screenshots</h4>
+          <div class="admin-grid-list">
+            ${
+              payouts.length
+                ? payouts.slice(0, 15).map((p) => `
+                  <div class="admin-row-card">
+                    <div>
+                      <strong>${escapeHtml(p.staffName)} (${p.staffRole === 'driver' ? '🛵 Rider' : '🛎️ Waiter'}) • ₹${p.amount}</strong>
+                      <div class="small muted">${escapeHtml(p.monthLabel)} • ${escapeHtml((p.payMode || 'upi').toUpperCase())}${p.txRef ? ' • Ref: ' + escapeHtml(p.txRef) : ''} • ${new Date(p.paidAt).toLocaleDateString('en-IN')}</div>
+                      ${p.note ? `<div class="small muted">${escapeHtml(p.note)}</div>` : ''}
+                    </div>
+                    ${p.proofImgUrl ? `<a href="${escapeHtml(p.proofImgUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs">📸 View Salary SS</a>` : '<span class="small muted">No SS</span>'}
+                  </div>`).join('')
+                : '<div class="admin-row-card"><span class="muted">Abhi koi salary payout record nahi hua.</span></div>'
+            }
+          </div>
         </div>
 
-        <h4 style="margin-top:1.1rem;">👥 Complete Customer Details &amp; 5-Cancel COD Control (${allCustomers.length})</h4>
-        <div class="admin-cust-grid">
-          ${
-            allCustomers.length
-              ? allCustomers
-                  .map((c) => {
-                    const saved = Array.isArray(c.savedAddresses) ? c.savedAddresses : [];
-                    const lastAddr = saved[0];
-                    return `
-                  <div class="admin-row-card" style="flex-direction:column;align-items:stretch;gap:0.35rem;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.3rem;flex-wrap:wrap;">
-                      <strong>${escapeHtml(c.name || c.email)}</strong>
-                      ${c.codBlocked ? '<span class="mini-pill" style="background:#dc2626;color:#fff;">🔒 COD Blocked</span>' : '<span class="mini-pill paid">COD Active</span>'}
-                    </div>
-                    <div class="small muted">
-                      📧 ${escapeHtml(c.email)}<br/>
-                      📞 ${escapeHtml(c.phone || 'Not shared')}<br/>
-                      🛒 Orders: <strong>${c.ordersCount || 0}</strong> • Spent: <strong>₹${c.totalSpent || 0}</strong> • Cancels: <strong>${c.cancelCount || 0}/5</strong><br/>
-                      🍽️ Fav: ${escapeHtml(c.favoriteDish || 'Pure Veg')} • Game: ${c.bestGameScore || 0} pts
-                      ${lastAddr ? `<br/>📍 ${escapeHtml(lastAddr.fullText || lastAddr.area || '')}${lastAddr.lat ? ` • <a href="https://maps.google.com/?q=${lastAddr.lat},${lastAddr.lng}" target="_blank" rel="noopener">🗺️ GPS Pin</a>` : ''}` : ''}
-                    </div>
-                    ${c.codBlocked ? `<button type="button" class="btn btn-outline btn-xs adm-unblock-cod-btn" data-email="${escapeHtml(c.email)}">🔓 Unblock COD</button>` : ''}
-                  </div>`;
-                  })
-                  .join('')
-              : '<div class="admin-row-card"><span class="muted">Abhi koi registered customer nahi hai.</span></div>'
-          }
+        <div class="${staffSub === 'all' || staffSub === 'customers' ? '' : 'hidden'}">
+          <h4 style="margin-top:1.1rem;">👥 Complete Customer Details &amp; 5-Cancel COD Control (${allCustomers.length})</h4>
+          <div class="admin-cust-grid">
+            ${
+              allCustomers.length
+                ? allCustomers
+                    .map((c) => {
+                      const saved = Array.isArray(c.savedAddresses) ? c.savedAddresses : [];
+                      const lastAddr = saved[0];
+                      return `
+                    <div class="admin-row-card" style="flex-direction:column;align-items:stretch;gap:0.35rem;">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.3rem;flex-wrap:wrap;">
+                        <strong>${escapeHtml(c.name || c.email)}</strong>
+                        ${c.codBlocked ? '<span class="mini-pill" style="background:#dc2626;color:#fff;">🔒 COD Blocked</span>' : '<span class="mini-pill paid">COD Active</span>'}
+                      </div>
+                      <div class="small muted">
+                        📧 ${escapeHtml(c.email)}<br/>
+                        📞 ${escapeHtml(c.phone || 'Not shared')}<br/>
+                        🛒 Orders: <strong>${c.ordersCount || 0}</strong> • Spent: <strong>₹${c.totalSpent || 0}</strong> • Cancels: <strong>${c.cancelCount || 0}/5</strong><br/>
+                        🍽️ Fav: ${escapeHtml(c.favoriteDish || 'Pure Veg')} • Game: ${c.bestGameScore || 0} pts
+                        ${lastAddr ? `<br/>📍 ${escapeHtml(lastAddr.fullText || lastAddr.area || '')}${lastAddr.lat ? ` • <a href="https://maps.google.com/?q=${lastAddr.lat},${lastAddr.lng}" target="_blank" rel="noopener">🗺️ GPS Pin</a>` : ''}` : ''}
+                      </div>
+                      ${c.codBlocked ? `<button type="button" class="btn btn-outline btn-xs adm-unblock-cod-btn" data-email="${escapeHtml(c.email)}">🔓 Unblock COD</button>` : ''}
+                    </div>`;
+                    })
+                    .join('')
+                : '<div class="admin-row-card"><span class="muted">Abhi koi registered customer nahi hai.</span></div>'
+            }
+          </div>
         </div>`;
+
+      $('adminTabStaff').querySelectorAll('.adm-staff-sub-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          appState.staffSubDash = btn.dataset.ssub;
+          renderAdminDashboard();
+        });
+      });
 
       let salProofDataUrl = '';
       $('admSalProofFile')?.addEventListener('change', (e) => {
@@ -5078,6 +5139,150 @@
       });
     }
 
+    // 8A. DEDICATED AI CHATS, SHOPPING DISCOUNTS & DISH RECOMMENDATIONS DASHBOARD
+    if (activeAdminTab === 'ai') {
+      if (!appState.aiDashLoadedAt || Date.now() - appState.aiDashLoadedAt > 4000) {
+        appState.aiDashLoadedAt = Date.now();
+        api('/api/admin/ai/dashboard', 'GET', null, pinHeaders).then((d) => {
+          appState.aiDash = d;
+          if (activeAdminTab === 'ai') renderAdminDashboard();
+        }).catch(() => {});
+      }
+      const dash = appState.aiDash || { stats: {}, conversations: [], customerPerks: [] };
+      const st = dash.stats || {};
+      const convs = Array.isArray(dash.conversations) ? dash.conversations : [];
+      const perks = Array.isArray(dash.customerPerks) ? dash.customerPerks : [];
+      const aiSub = appState.aiSubDash || 'chats'; // chats | perks
+      const chanFilter = appState.aiChanFilter || 'all'; // all | web | whatsapp | orders
+      const aiSearch = (appState.aiSearchQ || '').trim().toLowerCase();
+
+      const filteredConvs = convs.filter((c) => {
+        if (chanFilter === 'web' && c.channel !== 'web') return false;
+        if (chanFilter === 'whatsapp' && c.channel !== 'whatsapp') return false;
+        if (chanFilter === 'orders' && !c.orderPlacedId) return false;
+        if (!aiSearch) return true;
+        return `${c.customerName} ${c.customerPhone} ${c.customerEmail} ${c.userText} ${c.aiReply} ${c.promoCode}`.toLowerCase().includes(aiSearch);
+      });
+
+      $('adminTabAi').innerHTML = `
+        <div class="acru-card" style="background:linear-gradient(135deg,#eef2ff,#f5f3ff);border:2px solid #a5b4fc;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3 style="margin:0;color:#312e81;">🤖 AI Conversations, Loyalty Discounts &amp; Try-Today Dashboard</h3>
+              <p class="muted small" style="margin:4px 0 0;">Har customer se Web aur WhatsApp par AI ne kya baat ki, kitni shopping par kya discount mila, aur kya dish suggest ki — sab live dekhein!</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="aiDashRefreshBtn">🔄 Refresh AI Logs</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px;">
+            <div class="kpi-card" style="background:#fff;border:1px solid #c7d2fe;"><span>Total AI Chats</span><strong style="color:#4338ca;">${Number(st.totalChats || 0)}</strong><small>Unique Users: ${Number(st.uniqueUsers || 0)}</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #bae6fd;"><span>🌐 Website AI</span><strong style="color:#0284c7;">${Number(st.webChats || 0)}</strong><small>Widget Conversations</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #bbf7d0;"><span>📲 WhatsApp AI</span><strong style="color:#15803d;">${Number(st.waChats || 0)}</strong><small>Auto-Replied Chats</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #fde68a;"><span>🛒 AI Orders</span><strong style="color:#b45309;">${Number(st.aiOrdersCount || 0)}</strong><small>Confirmed via AI</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #fbcfe8;"><span>👑 VIP &amp; Gold</span><strong style="color:#be185d;">${Number(st.vipCount || 0)} / ${Number(st.goldCount || 0)}</strong><small>20% / 15% OFF Tier</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #e2e8f0;"><span>🥈 Silver / Starter</span><strong style="color:#334155;">${Number(st.silverCount || 0)} / ${Number(st.starterCount || 0)}</strong><small>12% / 8% OFF Tier</small></div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">
+          <button type="button" class="btn ${aiSub === 'chats' ? 'btn-primary' : 'btn-outline'} ai-sub-tab-btn" data-aisub="chats">💬 Conversation History — Kahan Kis Se Kya Baat Hui (${convs.length})</button>
+          <button type="button" class="btn ${aiSub === 'perks' ? 'btn-primary' : 'btn-outline'} ai-sub-tab-btn" data-aisub="perks">🎁 Shopping-Based AI Discounts &amp; Try-Today (${perks.length})</button>
+        </div>
+
+        <div class="${aiSub === 'chats' ? '' : 'hidden'}">
+          <div class="acru-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${[
+                  ['all', 'All Channels'],
+                  ['web', '🌐 Website AI'],
+                  ['whatsapp', '📲 WhatsApp AI'],
+                  ['orders', '🛒 AI Order Confirmed']
+                ].map(([k, lbl]) => `<button type="button" class="btn ${chanFilter === k ? 'btn-primary' : 'btn-outline'} btn-xs ai-chan-filter-btn" data-cf="${k}">${lbl}</button>`).join('')}
+              </div>
+              <input type="search" id="aiConvSearchInput" value="${escapeHtml(appState.aiSearchQ || '')}" placeholder="Search customer, phone, message..." style="min-width:220px;" />
+            </div>
+
+            <div style="display:grid;gap:10px;">
+              ${filteredConvs.length ? filteredConvs.map((c) => `
+                <div style="border:1px solid #e2e8f0;border-radius:12px;padding:12px;background:#fff;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span class="mini-pill" style="background:${c.channel === 'whatsapp' ? '#dcfce7' : '#dbeafe'};color:${c.channel === 'whatsapp' ? '#166534' : '#1e40af'};font-weight:800;">
+                        ${c.channel === 'whatsapp' ? '📲 WhatsApp' : '🌐 Website Chat'}
+                      </span>
+                      <strong>${escapeHtml(c.customerName || 'Guest')}</strong>
+                      ${c.customerPhone ? `<span class="small muted">• 📞 ${escapeHtml(c.customerPhone)}</span>` : ''}
+                      ${c.customerEmail ? `<span class="small muted">• ${escapeHtml(c.customerEmail)}</span>` : ''}
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span class="mini-pill" style="background:#fef3c7;color:#92400e;">${escapeHtml(c.loyaltyTier)} (₹${Number(c.totalSpent || 0)})</span>
+                      ${c.promoCode ? `<span class="mini-pill" style="background:#fce7f3;color:#9d174d;">🎟️ ${escapeHtml(c.promoCode)} (${c.discountPct}% OFF)</span>` : ''}
+                      ${c.orderPlacedId ? `<span class="mini-pill" style="background:#16a34a;color:#fff;">✅ Order #${escapeHtml(c.orderPlacedId)}</span>` : ''}
+                      <span class="small muted">${new Date(c.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                  </div>
+                  <div style="background:#f8fafc;border-left:3px solid #64748b;padding:7px 10px;border-radius:6px;margin-bottom:6px;font-size:0.86rem;">
+                    <strong>👤 Customer:</strong> ${escapeHtml(c.userText)}
+                  </div>
+                  <div style="background:#f5f3ff;border-left:3px solid #6366f1;padding:7px 10px;border-radius:6px;font-size:0.86rem;">
+                    <strong>🤖 Chatkaro AI (${escapeHtml(c.engine)}):</strong> ${escapeHtml(c.aiReply)}
+                  </div>
+                  ${Array.isArray(c.suggestedDishes) && c.suggestedDishes.length ? `<div class="small muted" style="margin-top:5px;">🍽️ <strong>Suggested ("Aaj Ye Try Karein"):</strong> ${c.suggestedDishes.map(escapeHtml).join(', ')}</div>` : ''}
+                </div>
+              `).join('') : `<div class="muted" style="padding:18px;text-align:center;">Abhi koi AI conversation record nahi hui hai. Website chat widget ya WhatsApp par koi message bhej kar test karein!</div>`}
+            </div>
+          </div>
+        </div>
+
+        <div class="${aiSub === 'perks' ? '' : 'hidden'}">
+          <div class="acru-card">
+            <h4 style="margin-top:0;">🎁 Automatic Shopping Tiers (AI Discount Rules)</h4>
+            <p class="small muted" style="margin-top:0;">Starter (&lt;₹500): <strong>AIWELCOME8 (8% OFF)</strong> • Silver (₹500+): <strong>AISILVER12 (12% OFF)</strong> • Gold (₹1500+): <strong>AIGOLD15 (15% OFF)</strong> • Royal VIP (₹3000+): <strong>AIROYAL20 (20% OFF)</strong></p>
+            <div style="overflow-x:auto;">
+              <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
+                <thead>
+                  <tr style="text-align:left;border-bottom:2px solid #e2e8f0;color:#475569;">
+                    <th style="padding:6px;">Customer</th>
+                    <th style="padding:6px;">Shopping Spent</th>
+                    <th style="padding:6px;">AI Loyalty Tier &amp; Discount</th>
+                    <th style="padding:6px;">AI Chats</th>
+                    <th style="padding:6px;">🍽️ Next "Aaj Ye Try Karein" Suggestions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${perks.length ? perks.map((p) => `
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                      <td style="padding:6px;"><strong>${escapeHtml(p.customerName)}</strong><br/><small class="muted">${escapeHtml(p.customerPhone || p.customerEmail)}</small></td>
+                      <td style="padding:6px;"><strong>₹${p.totalSpent}</strong><br/><small class="muted">${p.ordersCount} orders</small></td>
+                      <td style="padding:6px;"><span class="mini-pill" style="background:#ecfdf5;color:#166534;font-weight:700;">${escapeHtml(p.badge)} • ${escapeHtml(p.promoCode)} (${p.discountPct}% OFF)</span></td>
+                      <td style="padding:6px;"><strong>${p.chatCount}</strong></td>
+                      <td style="padding:6px;">${(p.tryToday || []).map((d) => `${escapeHtml(d.name)} (₹${d.price})`).join(', ')}</td>
+                    </tr>
+                  `).join('') : `<tr><td colspan="5" class="muted" style="padding:14px;text-align:center;">No registered customers yet.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>`;
+
+      $('aiDashRefreshBtn')?.addEventListener('click', () => {
+        appState.aiDashLoadedAt = 0;
+        renderAdminDashboard();
+      });
+      $('adminTabAi').querySelectorAll('.ai-sub-tab-btn').forEach((b) => {
+        b.addEventListener('click', () => { appState.aiSubDash = b.dataset.aisub; renderAdminDashboard(); });
+      });
+      $('adminTabAi').querySelectorAll('.ai-chan-filter-btn').forEach((b) => {
+        b.addEventListener('click', () => { appState.aiChanFilter = b.dataset.cf; renderAdminDashboard(); });
+      });
+      $('aiConvSearchInput')?.addEventListener('input', (e) => {
+        appState.aiSearchQ = e.target.value;
+        renderAdminDashboard();
+        const inp = $('aiConvSearchInput');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      });
+    }
+
     // 8B. OPENWA WHATSAPP GATEWAY, BROADCAST, AI CHAT & ANALYTICS DASHBOARD
     if (activeAdminTab === 'whatsapp') {
       if (!appState.waDashLoadedAt || Date.now() - appState.waDashLoadedAt > 4000) {
@@ -5102,6 +5307,7 @@
       });
       const stBadgeColor = gw.status === 'ready' ? '#16a34a' : gw.status === 'qr_ready' ? '#f59e0b' : gw.status === 'connecting' ? '#3b82f6' : '#dc2626';
       const stLabel = gw.status === 'ready' ? 'CONNECTED 🟢' : gw.status === 'qr_ready' ? 'SCAN QR / PAIR 🟡' : gw.status === 'connecting' ? 'CONNECTING...' : 'DISCONNECTED 🔴';
+      const waSub = appState.waSubDash || 'all';
 
       $('adminTabWhatsapp').innerHTML = `
         <div class="acru-card" style="background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:2px solid #86efac;">
@@ -5126,9 +5332,18 @@
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:14px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0;">
+          ${[
+            ['all', '📊 All Together'],
+            ['connect', '🔗 QR & Connection'],
+            ['broadcast', '📢 Broadcast & Automations'],
+            ['logs', `📋 Delivery Logs (${filteredLogs.length})`]
+          ].map(([k, lbl]) => `<button type="button" class="btn ${waSub === k ? 'btn-primary' : 'btn-outline'} btn-xs wa-sub-tab-btn" data-wsub="${k}">${lbl}</button>`).join('')}
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;">
           <!-- Connection & QR / Pairing Code Box -->
-          <div class="acru-card">
+          <div class="acru-card ${waSub === 'all' || waSub === 'connect' ? '' : 'hidden'}">
             <h4>🔗 1. Connect WhatsApp (QR Scan ya 8-Digit Code)</h4>
             <label style="font-size:0.8rem;font-weight:700;display:block;margin-top:6px;">OpenWA Engine Mode</label>
             <select id="waModeSelect" style="width:100%;margin:4px 0 8px;">
@@ -5157,7 +5372,7 @@
           </div>
 
           <!-- Automation Toggles + Custom Broadcast -->
-          <div class="acru-card">
+          <div class="acru-card ${waSub === 'all' || waSub === 'broadcast' ? '' : 'hidden'}">
             <h4>⚙️ 2. Smart Automations &amp; AI Chat</h4>
             <div style="display:grid;gap:6px;margin-top:8px;font-size:0.86rem;">
               <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoAi" ${ws.aiAutoReplyEnabled !== false ? 'checked' : ''} /> 🤖 <strong>WhatsApp AI Chat:</strong> Customers ke message par Chatkaro AI auto-reply &amp; order booking kare</label>
@@ -5187,7 +5402,7 @@
         </div>
 
         <!-- Analytics Message Logs Table -->
-        <div class="acru-card" style="margin-top:14px;">
+        <div class="acru-card ${waSub === 'all' || waSub === 'logs' ? '' : 'hidden'}" style="margin-top:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
             <h4 style="margin:0;">📊 WhatsApp Message Delivery &amp; AI Chat Dashboard (${filteredLogs.length})</h4>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -5219,9 +5434,9 @@
                   <tr style="border-bottom:1px solid #f1f5f9;">
                     <td style="padding:6px;white-space:nowrap;">${new Date(l.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td>
                     <td style="padding:6px;"><strong>${escapeHtml(l.toName || 'Guest')}</strong><br/><small class="muted">+${escapeHtml(l.toPhone)}</small></td>
-                    <td style="padding:6px;"><span class="tag">${escapeHtml(l.type)}</span></td>
+                    <td style="padding:6px;"><span class="mini-pill">${escapeHtml(l.type)}</span></td>
                     <td style="padding:6px;max-width:340px;">${escapeHtml(l.textPreview)}</td>
-                    <td style="padding:6px;"><span class="tag" style="background:${l.status === 'sent' ? '#dcfce7' : l.status === 'received' ? '#dbeafe' : '#fee2e2'};color:${l.status === 'sent' ? '#166534' : l.status === 'received' ? '#1e40af' : '#991b1b'};">${escapeHtml(l.status)}</span>${l.error ? `<br/><small style="color:#dc2626;">${escapeHtml(l.error)}</small>` : ''}</td>
+                    <td style="padding:6px;"><span class="mini-pill" style="background:${l.status === 'sent' ? '#dcfce7' : l.status === 'received' ? '#dbeafe' : '#fee2e2'};color:${l.status === 'sent' ? '#166534' : l.status === 'received' ? '#1e40af' : '#991b1b'};">${escapeHtml(l.status)}</span>${l.error ? `<br/><small style="color:#dc2626;">${escapeHtml(l.error)}</small>` : ''}</td>
                   </tr>
                 `).join('') : `<tr><td colspan="5" class="muted" style="padding:14px;text-align:center;">Abhi koi WhatsApp activity log nahi hai. Upar se Connect QR dabakar WhatsApp link karein!</td></tr>`}
               </tbody>
@@ -5235,6 +5450,10 @@
         appState.waDashLoadedAt = Date.now();
         renderAdminDashboard();
       };
+
+      $('adminTabWhatsapp').querySelectorAll('.wa-sub-tab-btn').forEach((b) => {
+        b.addEventListener('click', () => { appState.waSubDash = b.dataset.wsub; renderAdminDashboard(); });
+      });
 
       $('waModeSelect')?.addEventListener('change', () => {
         $('waExternalFields')?.classList.toggle('hidden', $('waModeSelect').value !== 'openwa-http');
@@ -5744,19 +5963,42 @@
     box.scrollTop = box.scrollHeight;
 
     try {
+      const payload = {
+        message: q,
+        history: appState.aiHistory,
+        customerEmail: appState.user?.email || '',
+        customerPhone: appState.user?.phone || '',
+        customerName: appState.user?.name || ''
+      };
       let res;
       if (isHttp) {
         const r = await fetch('/api/ai-chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: q, history: appState.aiHistory })
+          body: JSON.stringify(payload)
         });
         res = await r.json();
         if (!r.ok) throw new Error(res.error || 'AI error');
       } else {
-        res = await api('/api/ai-chat', 'POST', { message: q, history: appState.aiHistory });
+        res = await api('/api/ai-chat', 'POST', payload);
       }
       typingBubble.innerHTML = formatAiMessageHtml(res.reply);
+
+      if (res.aiPerk?.promoCode) {
+        const perkBtn = document.createElement('button');
+        perkBtn.type = 'button';
+        perkBtn.className = 'btn btn-outline btn-xs';
+        perkBtn.style.marginTop = '6px';
+        perkBtn.textContent = `🎁 Apply ${res.aiPerk.promoCode} (${res.aiPerk.discountPct}% OFF)`;
+        perkBtn.addEventListener('click', () => {
+          appState.promoCode = res.aiPerk.promoCode;
+          localStorage.setItem('chatkaro_active_promo', appState.promoCode);
+          renderCart();
+          showToast(`🎁 Applied ${res.aiPerk.promoCode} (${res.aiPerk.discountPct}% OFF)!`);
+        });
+        typingBubble.appendChild(document.createElement('br'));
+        typingBubble.appendChild(perkBtn);
+      }
 
       // Direct AI Order Action -> Add dishes to Cart & show interactive checkout buttons
       const act = res.aiOrderAction;
@@ -5990,6 +6232,15 @@
       }
       appState.paymentMethod = payBtn.dataset.pay;
       return renderCart();
+    }
+    if (e.target.classList.contains('apply-ai-perk-btn')) {
+      const code = String(e.target.dataset.code || '').trim().toUpperCase();
+      if (code) {
+        appState.promoCode = code;
+        localStorage.setItem('chatkaro_active_promo', code);
+        showToast(`🎁 Applied ${code} (${getDiscountPercent(code)}% OFF)!`);
+        return renderCart();
+      }
     }
     if (e.target.id === 'applyPromoBtn') {
       const code = ($('promoInput').value || '').trim().toUpperCase();

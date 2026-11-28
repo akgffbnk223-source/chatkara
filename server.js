@@ -139,6 +139,8 @@ function createDefaultDb() {
       autoSendBills: true
     },
     waLogs: [],
+    waSessionSnapshot: null,
+    aiConversations: [],
     reviews: [
       {
         id: 'rev-1',
@@ -301,6 +303,7 @@ function loadDb() {
         if (parsed.waSettings[k] === undefined) parsed.waSettings[k] = def.waSettings[k];
       });
       if (!Array.isArray(parsed.waLogs)) parsed.waLogs = [];
+      if (!Array.isArray(parsed.aiConversations)) parsed.aiConversations = [];
       if (Array.isArray(parsed.tables)) {
         const defTMap = new Map(def.tables.map((t) => [t.id, t]));
         parsed.tables = parsed.tables.map((t) => ({
@@ -427,13 +430,136 @@ function getAllStaffPhones() {
   return list;
 }
 
+function findCustomerByIdentity({ email, phone }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (cleanEmail && db.customers?.[cleanEmail]) return db.customers[cleanEmail];
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  if (digits.length === 10) {
+    return Object.values(db.customers || {}).find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(digits)) || null;
+  }
+  return null;
+}
+
+function getCustomerAiPerk({ email, phone, name } = {}) {
+  const cust = findCustomerByIdentity({ email, phone });
+  const cleanEmail = String(cust?.email || email || '').trim().toLowerCase();
+  const cleanPhone = String(cust?.phone || phone || '').replace(/\D/g, '').slice(-10);
+  const myOrders = (db.orders || []).filter((o) => {
+    if (o.isFake || o.status === 'cancelled') return false;
+    if (cleanEmail && o.customerEmail === cleanEmail) return true;
+    if (cleanPhone && String(o.customerPhone || '').replace(/\D/g, '').endsWith(cleanPhone)) return true;
+    return false;
+  });
+  const totalSpent = Math.max(Number(cust?.totalSpent || 0), myOrders.reduce((s, o) => s + Number(o.total || 0), 0));
+  const ordersCount = Math.max(Number(cust?.ordersCount || 0), myOrders.length);
+
+  let tier = 'Starter Foodie';
+  let badge = '🌱 Starter';
+  let promoCode = 'AIWELCOME8';
+  let discountPct = 8;
+  let nextTier = 'Silver Foodie (12% OFF)';
+  let nextTarget = 500;
+  if (totalSpent >= 3000) {
+    tier = 'Royal VIP Foodie';
+    badge = '👑 Royal VIP';
+    promoCode = 'AIROYAL20';
+    discountPct = 20;
+    nextTier = 'Top VIP Unlocked!';
+    nextTarget = 0;
+  } else if (totalSpent >= 1500) {
+    tier = 'Gold Foodie';
+    badge = '🥇 Gold';
+    promoCode = 'AIGOLD15';
+    discountPct = 15;
+    nextTier = 'Royal VIP (20% OFF)';
+    nextTarget = 3000 - totalSpent;
+  } else if (totalSpent >= 500) {
+    tier = 'Silver Foodie';
+    badge = '🥈 Silver';
+    promoCode = 'AISILVER12';
+    discountPct = 12;
+    nextTier = 'Gold Foodie (15% OFF)';
+    nextTarget = 1500 - totalSpent;
+  } else {
+    nextTarget = Math.max(1, 500 - totalSpent);
+  }
+
+  // Build personalized "Aaj Ye Try Karein" picks based on past orders + bestsellers + high discounts
+  const boughtCounts = {};
+  myOrders.forEach((o) => {
+    (o.items || []).forEach((it) => {
+      boughtCounts[it.id] = (boughtCounts[it.id] || 0) + Number(it.qty || 1);
+    });
+  });
+  const avail = (db.menu || []).filter((m) => m.available !== false);
+  const daySeed = new Date().getDate();
+  const scoredDishes = avail.map((m, idx) => {
+    const timesBought = boughtCounts[m.id] || 0;
+    const noveltyBonus = timesBought === 0 ? 35 : timesBought <= 2 ? 12 : -10;
+    const dealBonus = Number(m.discountPct || 0) * 2 + (m.bestseller ? 18 : 0);
+    const dailyRotation = ((idx + daySeed) % 5) * 4;
+    return { dish: m, rank: noveltyBonus + dealBonus + dailyRotation };
+  }).sort((a, b) => b.rank - a.rank);
+
+  const tryToday = scoredDishes.slice(0, 3).map((x) => ({
+    id: x.dish.id,
+    name: x.dish.name,
+    price: x.dish.price,
+    discountPct: Number(x.dish.discountPct || 0),
+    emoji: x.dish.emoji || '🍲'
+  }));
+
+  return {
+    customerName: cust?.name || name || 'Foodie',
+    customerEmail: cleanEmail,
+    customerPhone: cleanPhone,
+    totalSpent,
+    ordersCount,
+    tier,
+    badge,
+    promoCode,
+    discountPct,
+    nextTier,
+    nextTarget,
+    tryToday
+  };
+}
+
+function recordAiConversation(entry) {
+  if (!Array.isArray(db.aiConversations)) db.aiConversations = [];
+  const rec = {
+    id: 'aic-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100),
+    channel: entry.channel === 'whatsapp' ? 'whatsapp' : 'web',
+    customerName: String(entry.customerName || 'Guest').trim(),
+    customerEmail: String(entry.customerEmail || '').trim().toLowerCase(),
+    customerPhone: String(entry.customerPhone || '').trim(),
+    totalSpent: Number(entry.totalSpent || 0),
+    ordersCount: Number(entry.ordersCount || 0),
+    loyaltyTier: String(entry.loyaltyTier || 'Starter Foodie'),
+    promoCode: String(entry.promoCode || ''),
+    discountPct: Number(entry.discountPct || 0),
+    suggestedDishes: Array.isArray(entry.suggestedDishes) ? entry.suggestedDishes : [],
+    userText: String(entry.userText || '').slice(0, 500),
+    aiReply: String(entry.aiReply || '').slice(0, 1200),
+    engine: String(entry.engine || 'ai'),
+    orderPlacedId: String(entry.orderPlacedId || ''),
+    at: Date.now()
+  };
+  db.aiConversations.unshift(rec);
+  if (db.aiConversations.length > 400) db.aiConversations = db.aiConversations.slice(0, 400);
+  saveDb();
+  broadcast('ai-log', rec);
+  return rec;
+}
+
 async function handleIncomingWaMessage({ fromPhone, senderName, text }) {
   const ws = db.waSettings || {};
   const cleanPhone = waGateway.normalizePhone(fromPhone) || String(fromPhone || '');
+  const perk = getCustomerAiPerk({ phone: cleanPhone, name: senderName });
   appendWaLog({
     id: 'wa-in-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100),
     toPhone: cleanPhone,
-    toName: senderName || cleanPhone || 'WhatsApp Guest',
+    toName: perk.customerName || senderName || cleanPhone || 'WhatsApp Guest',
     type: 'in-chat',
     textPreview: String(text || '').slice(0, 220),
     status: 'received',
@@ -444,29 +570,32 @@ async function handleIncomingWaMessage({ fromPhone, senderName, text }) {
   if (ws.aiAutoReplyEnabled === false) return null;
   const hist = waChatHistories.get(cleanPhone) || [];
   let reply = '';
+  let engine = 'smart-menu-ai';
   let action = null;
   const activeKey = getActiveGeminiKey();
   if (activeKey) {
     try {
-      const resAi = await callGeminiApi(activeKey, text, hist, 420);
+      const resAi = await callGeminiApi(activeKey, text, hist, 450, perk);
       const parsedAi = parseAiOrderAction(resAi.text, text);
       reply = parsedAi.cleanReply;
       action = parsedAi.action;
+      engine = resAi.model || 'gemini';
     } catch {
-      const parsedFb = parseAiOrderAction(smartMenuFallbackReply(text), text);
+      const parsedFb = parseAiOrderAction(smartMenuFallbackReply(text, perk), text);
       reply = parsedFb.cleanReply;
       action = parsedFb.action;
+      engine = 'smart-fallback';
     }
   } else {
-    const parsedFb = parseAiOrderAction(smartMenuFallbackReply(text), text);
+    const parsedFb = parseAiOrderAction(smartMenuFallbackReply(text, perk), text);
     reply = parsedFb.cleanReply;
     action = parsedFb.action;
   }
 
-  // Handle AI auto-order via WhatsApp if customer is already registered and confirms order
+  let confirmedOrderId = '';
   if (action && action.placeNow && Array.isArray(action.items) && action.items.length) {
     const lastTen = cleanPhone.slice(-10);
-    const matchedCust = Object.values(db.customers || {}).find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(lastTen));
+    const matchedCust = findCustomerByIdentity({ phone: lastTen });
     if (matchedCust && action.orderType !== 'delivery') {
       try {
         const created = createOrderFromPayload({
@@ -474,13 +603,38 @@ async function handleIncomingWaMessage({ fromPhone, senderName, text }) {
           customerEmail: matchedCust.email,
           customerPhone: lastTen,
           orderType: action.orderType || 'parcel',
+          promoCode: perk.promoCode,
           paymentMethod: 'cash',
           items: action.items
         });
-        reply += `\n\n✅ *Order #${created.id} Confirmed!* Total: ₹${created.total} (${created.orderType.toUpperCase()}). Track live on https://chatkara-28df.onrender.com`;
+        confirmedOrderId = created.id;
+        reply += `\n\n✅ *Order #${created.id} Confirmed!* Total: ₹${created.total} (${created.orderType.toUpperCase()} • ${perk.promoCode} ${perk.discountPct}% OFF applied!). Track live on https://chatkara-28df.onrender.com`;
       } catch {}
     }
   }
+
+  // Append personalized offer & today's try-today footer when replying on WhatsApp (if not already mentioned)
+  if (!reply.includes(perk.promoCode)) {
+    const tryList = perk.tryToday.slice(0, 2).map((d) => `${d.emoji} *${d.name}* (₹${d.price})`).join(' / ');
+    reply += `\n\n🎁 *${perk.badge} Offer:* Shopping ₹${perk.totalSpent} ke basis par aapka personal code *${perk.promoCode}* (*${perk.discountPct}% OFF*) active hai!\n🍽️ *Aaj Ye Try Karein:* ${tryList}`;
+  }
+
+  recordAiConversation({
+    channel: 'whatsapp',
+    customerName: perk.customerName || senderName || cleanPhone,
+    customerEmail: perk.customerEmail,
+    customerPhone: cleanPhone.slice(-10),
+    totalSpent: perk.totalSpent,
+    ordersCount: perk.ordersCount,
+    loyaltyTier: perk.tier,
+    promoCode: perk.promoCode,
+    discountPct: perk.discountPct,
+    suggestedDishes: perk.tryToday.map((d) => d.name),
+    userText: text,
+    aiReply: reply,
+    engine,
+    orderPlacedId: confirmedOrderId
+  });
 
   const nextHist = [...hist, { role: 'user', text }, { role: 'model', text: reply }].slice(-10);
   waChatHistories.set(cleanPhone, nextHist);
@@ -494,13 +648,17 @@ const waGateway = new OpenWaGateway({
   onStatusChange: (st) => {
     broadcast('wa-status', st);
   },
+  onSessionUpdate: (snapshot) => {
+    db.waSessionSnapshot = snapshot || null;
+    saveDb();
+  },
   onIncomingMessage: handleIncomingWaMessage
 });
 
 function notifyCustomersWhatsapp(text, type = 'offer', onlySettingKey = '') {
   const ws = db.waSettings || {};
   if (onlySettingKey && ws[onlySettingKey] === false) return;
-  if (waGateway.status !== 'ready') return;
+  if (waGateway.status !== 'ready' && !(waGateway.status === 'connecting' && waGateway.hasSavedSession())) return;
   const recipients = getAllCustomerPhones();
   if (!recipients.length) return;
   waGateway.sendBroadcast(recipients, text, type, 1500).catch(() => {});
@@ -696,6 +854,9 @@ async function hydrateFromCloudGistOnBoot() {
     if (remoteDb && Array.isArray(remoteDb.menu) && remoteDb.settings) {
       db = { ...db, ...remoteDb, settings: { ...db.settings, ...remoteDb.settings } };
       fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+      if (db.waSessionSnapshot && waGateway.restoreSessionSnapshot(db.waSessionSnapshot)) {
+        waGateway.connect({ mode: db.waSettings?.mode || 'builtin' }).catch(() => {});
+      }
       broadcast('state', getPublicSnapshot());
       console.log('Hydrated live database from Cloud Gist backup!');
     }
@@ -1233,7 +1394,14 @@ function createOrderFromPayload(body, paymentOverride = {}) {
   }
 
   const subtotal = items.reduce((s, i) => s + Number(i.price) * Number(i.qty), 0);
-  const discountAmt = Number(body.discountAmt || 0);
+  const promoCode = String(body.promoCode || '').trim().toUpperCase();
+  let discountAmt = Number(body.discountAmt || 0);
+  if (discountAmt <= 0 && promoCode) {
+    const perk = getCustomerAiPerk({ email, phone: body.customerPhone, name: body.customerName });
+    const aiCodePct = { AIWELCOME8: 8, AISILVER12: 12, AIGOLD15: 15, AIROYAL20: 20 }[promoCode] || 0;
+    const pct = aiCodePct && perk.discountPct >= aiCodePct ? aiCodePct : (promoCode === 'WELCOME5' ? 5 : 0);
+    if (pct > 0) discountAmt = Math.round((subtotal * pct) / 100);
+  }
   const deliveryFee = Number(body.deliveryFee || 0);
   const total = Math.max(0, subtotal - discountAmt + deliveryFee);
   const etaMinutes = Number(body.etaMinutes || 18);
@@ -1462,15 +1630,23 @@ async function refreshDailyAiCampaign(force = false) {
   return db.dailyAiAd;
 }
 
-function buildAiSystemContext() {
+function buildAiSystemContext(customerPerk = null) {
   const availableItems = db.menu.filter((m) => m.available !== false);
   const soldOutItems = db.menu.filter((m) => m.available === false);
   const freeTables = db.tables.filter((t) => t.status === 'available').map((t) => `${t.label} (${t.seats} seats)`);
   const busyTables = db.tables.filter((t) => t.status === 'occupied').map((t) => `${t.label} (${t.occupantName})`);
+  const perkLines = customerPerk
+    ? [
+        `- CURRENT CUSTOMER LOYALTY & RECOMMENDATIONS:`,
+        `  * Name: ${customerPerk.customerName} | Past Orders: ${customerPerk.ordersCount} | Total Shopping: ₹${customerPerk.totalSpent}`,
+        `  * Active Shopping Tier: ${customerPerk.tier} — GIVE THEM PERSONAL PROMO CODE "${customerPerk.promoCode}" for ${customerPerk.discountPct}% OFF!${customerPerk.nextTarget > 0 ? ` (₹${customerPerk.nextTarget} more shopping unlocks ${customerPerk.nextTier})` : ' (Max Royal VIP unlocked!)'}`,
+        `  * Suggest "Aaj Ye Try Karein": ${customerPerk.tryToday.map((d) => `${d.name} (₹${d.price}${d.discountPct ? `, ${d.discountPct}% OFF` : ''})`).join(', ')}`
+      ]
+    : [];
 
   return [
     `You are "Chatkaro AI", the warm, witty, super-helpful assistant and friendly conversational host for ${db.settings.restaurantName} in Talala (Gir), Gujarat.`,
-    `IMPORTANT: You can talk naturally with customers about ANYTHING they ask — whether it is general conversation (greetings, jokes, weather, Sasan Gir trip tips, spicy vs mild moods, health/veg info, birthday/party advice) OR restaurant questions (menu, prices, tables, timings, ordering, payments, live music). Always reply warmly in the customer's language (Hinglish, Hindi, Gujarati, or English), natural and engaging, never robotic!`,
+    `IMPORTANT: You can talk naturally with customers about ANYTHING they ask — whether it is general conversation (greetings, jokes, weather, Sasan Gir trip tips, spicy vs mild moods, health/veg info, birthday/party advice) OR restaurant questions (menu, prices, tables, timings, ordering, payments, live music). Always reply warmly in the customer's language (Hinglish, Hindi, Gujarati, or English), natural and engaging, never robotic! Mention their personal shopping discount code and suggest what to try today when relevant.`,
     `Restaurant Live Facts:`,
     `- Pure Vegetarian (100% Pure Veg Kitchen)`,
     `- Address: ${db.settings.address} (Plus Code: ${db.settings.plusCode})`,
@@ -1478,6 +1654,7 @@ function buildAiSystemContext() {
     `- Phone / WhatsApp: +${db.settings.phone} | Instagram: @${db.settings.instagramHandle || 'chatkaro_the_food_hub'}`,
     `- Rating: ${db.settings.rating}★ (${db.settings.reviewCount} reviews) | Price: ${db.settings.priceRange}`,
     `- Today's Deal: ${db.settings.dailyDeal || 'Use WELCOME5 for 5% OFF'}`,
+    ...perkLines,
     `- Live Tables Available: ${freeTables.length ? freeTables.join(', ') : 'All tables currently busy'}`,
     `- Currently Occupied Tables: ${busyTables.length ? busyTables.join(', ') : 'None'}`,
     `- Ordering & Payment: Customer signs in with Gmail, adds dishes to Cart, picks Dine-In / Drive-Thru / No-Contact Delivery, pays via Razorpay, PhonePe/UPI, or Counter Cash, and gets a live countdown timer + WhatsApp confirmation. Game Tawa Rush unlocks CHATKARO10 (10% OFF) & CHATKARO20 (20% OFF).`,
@@ -1613,8 +1790,8 @@ async function callSingleGeminiModel(apiKey, model, sysPrompt, contents, maxToke
   }
 }
 
-async function callGeminiApi(apiKey, userMessage, history = [], maxTokens = 650) {
-  const sysPrompt = buildAiSystemContext();
+async function callGeminiApi(apiKey, userMessage, history = [], maxTokens = 650, customerPerk = null) {
+  const sysPrompt = buildAiSystemContext(customerPerk);
   const contents = [
     ...history.slice(-12).map((h) => ({
       role: h.role === 'model' ? 'model' : 'user',
@@ -1638,11 +1815,22 @@ async function callGeminiApi(apiKey, userMessage, history = [], maxTokens = 650)
   }
 }
 
-function smartMenuFallbackReply(query) {
+function smartMenuFallbackReply(query, customerPerk = null) {
   const q = query.toLowerCase();
   const avail = db.menu.filter((m) => m.available !== false);
   const soldOut = db.menu.filter((m) => m.available === false);
   const freeTables = db.tables.filter((t) => t.status === 'available');
+  const tryLine = customerPerk?.tryToday?.length
+    ? `\n\n🍽️ **Aaj Ye Try Karein:** ${customerPerk.tryToday.map((d) => `${d.emoji} **${d.name}** (₹${d.price}${d.discountPct ? ` • ${d.discountPct}% OFF` : ''})`).join(', ')}`
+    : '';
+  const perkLine = customerPerk
+    ? `\n🎁 **${customerPerk.badge} Shopping Reward:** ₹${customerPerk.totalSpent} shopping ke liye aapka code **${customerPerk.promoCode} (${customerPerk.discountPct}% OFF)** unlock hai!${customerPerk.nextTarget > 0 ? ` (₹${customerPerk.nextTarget} aur order karne par ${customerPerk.nextTier})` : ''}`
+    : '';
+
+  if (q.includes('try') || q.includes('aaj') || q.includes('suggest') || q.includes('recommend') || q.includes('khau') || q.includes('best')) {
+    const picks = (customerPerk?.tryToday?.length ? customerPerk.tryToday : avail.filter((m) => m.bestseller).slice(0, 3));
+    return `🌟 **Aaj Aapke Liye Special Recommendations:**\n${picks.map((d) => `• ${d.emoji || '🍲'} **${d.name}** — ₹${d.price}${d.discountPct ? ` (${d.discountPct}% OFF)` : ''}`).join('\n')}${perkLine}`;
+  }
 
   if (q.includes('sold') || q.includes('nahi') || q.includes('nhe') || q.includes('unavailable') || q.includes('khatam')) {
     return soldOut.length
@@ -1676,7 +1864,7 @@ function smartMenuFallbackReply(query) {
     return `${db.settings.dailyDeal}\n🎮 **Tawa Rush Game** khel kar 150+ score par **CHATKARO10 (10% OFF)** aur 300+ score par **CHATKARO20 (20% OFF)** jeet sakte hain!`;
   }
   const bestsellers = avail.filter((m) => m.bestseller).slice(0, 6);
-  return `Namaste! 🙏 **Chatkaro Food Hub** mein aapka swagat hai (100% Pure Veg • ${db.settings.openHoursText}).\nHamare Bestsellers:\n${bestsellers.map((d) => `• ${d.emoji} ${d.name} — ₹${d.price}`).join('\n')}\nAap mujhse Dosa, Chinese, Punjabi, Sold Out items, Tables ya Order karne ka tarika pooch sakte hain!`;
+  return `Namaste! 🙏 **Chatkaro Food Hub** mein aapka swagat hai (100% Pure Veg • ${db.settings.openHoursText}).\nHamare Bestsellers:\n${bestsellers.map((d) => `• ${d.emoji} ${d.name} — ₹${d.price}`).join('\n')}${tryLine}${perkLine}`;
 }
 
 function requireAdmin(req, body) {
@@ -1745,29 +1933,77 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, getPublicSnapshot());
   }
 
+  if (pathname === '/api/customer/ai-perk' && req.method === 'GET') {
+    const email = parsedUrl.searchParams.get('email') || '';
+    const phone = parsedUrl.searchParams.get('phone') || '';
+    const name = parsedUrl.searchParams.get('name') || '';
+    return sendJson(res, 200, { ok: true, perk: getCustomerAiPerk({ email, phone, name }) });
+  }
+
   try {
-    // Gemini AI Chat Endpoint
+    // Gemini AI Chat Endpoint (Web + Personalized Loyalty Perks + Logged for Admin AI Dashboard)
     if (pathname === '/api/ai-chat' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const message = String(body.message || '').trim();
       const history = Array.isArray(body.history) ? body.history : [];
       if (!message) return sendJson(res, 400, { error: 'Ask a question first.' });
 
+      const perk = getCustomerAiPerk({
+        email: body.customerEmail || '',
+        phone: body.customerPhone || '',
+        name: body.customerName || 'Website Visitor'
+      });
+
+      let reply = '';
+      let engine = 'smart-menu-ai';
+      let action = null;
+      let note = '';
+
       const activeKey = getActiveGeminiKey();
       if (activeKey) {
         try {
-          const { text, model } = await callGeminiApi(activeKey, message, history);
-          const { cleanReply, action } = parseAiOrderAction(text, message);
-          return sendJson(res, 200, { reply: cleanReply, engine: model, aiOrderAction: action });
+          const { text, model } = await callGeminiApi(activeKey, message, history, 650, perk);
+          const parsed = parseAiOrderAction(text, message);
+          reply = parsed.cleanReply;
+          action = parsed.action;
+          engine = model;
         } catch (err) {
-          const fallback = smartMenuFallbackReply(message);
-          const { cleanReply, action } = parseAiOrderAction(fallback, message);
-          return sendJson(res, 200, { reply: cleanReply, engine: 'smart-fallback', aiOrderAction: action, note: err.message });
+          const fallback = smartMenuFallbackReply(message, perk);
+          const parsed = parseAiOrderAction(fallback, message);
+          reply = parsed.cleanReply;
+          action = parsed.action;
+          engine = 'smart-fallback';
+          note = err.message;
         }
+      } else {
+        const fb = smartMenuFallbackReply(message, perk);
+        const parsed = parseAiOrderAction(fb, message);
+        reply = parsed.cleanReply;
+        action = parsed.action;
       }
-      const fb = smartMenuFallbackReply(message);
-      const { cleanReply, action } = parseAiOrderAction(fb, message);
-      return sendJson(res, 200, { reply: cleanReply, engine: 'smart-menu-ai', aiOrderAction: action });
+
+      if (!reply.includes(perk.promoCode)) {
+        const tryTop = perk.tryToday.slice(0, 2).map((d) => `${d.emoji} **${d.name}** (₹${d.price})`).join(', ');
+        reply += `\n\n🎁 **${perk.badge} Offer:** Shopping ₹${perk.totalSpent} par code **${perk.promoCode} (${perk.discountPct}% OFF)** unlock hai! 🍽️ *Aaj Ye Try Karein:* ${tryTop}`;
+      }
+
+      recordAiConversation({
+        channel: 'web',
+        customerName: perk.customerName,
+        customerEmail: perk.customerEmail,
+        customerPhone: perk.customerPhone,
+        totalSpent: perk.totalSpent,
+        ordersCount: perk.ordersCount,
+        loyaltyTier: perk.tier,
+        promoCode: perk.promoCode,
+        discountPct: perk.discountPct,
+        suggestedDishes: perk.tryToday.map((d) => d.name),
+        userText: message,
+        aiReply: reply,
+        engine
+      });
+
+      return sendJson(res, 200, { reply, engine, aiOrderAction: action, aiPerk: perk, ...(note ? { note } : {}) });
     }
 
     // Gmail OTP Auth (Send 6-Digit Verification Code to @gmail.com)
@@ -1857,7 +2093,7 @@ const server = http.createServer(async (req, res) => {
       const normPhone = waGateway.normalizePhone(rawPhone);
       const cleanTen = normPhone.slice(-10);
       const name = String(body.name || 'Guest').trim();
-      if (waGateway.status !== 'ready') {
+      if (waGateway.status !== 'ready' && !(waGateway.status === 'connecting' && waGateway.hasSavedSession())) {
         return sendJson(res, 503, { error: 'WhatsApp Gateway abhi connected nahi hai. Admin Panel -> OpenWA WA se scan karein ya Gmail OTP use karein.', needsSetup: true });
       }
       const otp = String(Math.floor(100000 + Math.random() * 900000));
@@ -2073,7 +2309,7 @@ const server = http.createServer(async (req, res) => {
       if (!isValidIndianPhone(rawPhone)) {
         return sendJson(res, 400, { error: 'Galat Mobile Number! Sahi 10-digit Indian WhatsApp number dalein.' });
       }
-      if (waGateway.status !== 'ready') {
+      if (waGateway.status !== 'ready' && !(waGateway.status === 'connecting' && waGateway.hasSavedSession())) {
         return sendJson(res, 503, { error: 'WhatsApp Gateway connected nahi hai. Admin Panel -> OpenWA WA se QR scan karein.', needsSetup: true });
       }
       const normPhone = waGateway.normalizePhone(rawPhone);
@@ -3958,6 +4194,38 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
     }
 
     // ================= OPENWA WHATSAPP GATEWAY & ANALYTICS =================
+    if (pathname === '/api/admin/ai/dashboard' && req.method === 'GET') {
+      if (!requireAdmin(req, {})) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const convs = Array.isArray(db.aiConversations) ? db.aiConversations : [];
+      const customerPerks = Object.values(db.customers || {})
+        .filter((c) => !c.isFake)
+        .map((c) => {
+          const perk = getCustomerAiPerk({ email: c.email, phone: c.phone, name: c.name });
+          const chatCount = convs.filter((a) => (c.email && a.customerEmail === c.email) || (c.phone && a.customerPhone && a.customerPhone.endsWith(String(c.phone).slice(-10)))).length;
+          return { ...perk, chatCount };
+        })
+        .sort((a, b) => b.totalSpent - a.totalSpent);
+
+      const uniqueUsers = new Set(convs.map((c) => c.customerPhone || c.customerEmail || c.customerName)).size;
+      const stats = {
+        totalChats: convs.length,
+        webChats: convs.filter((c) => c.channel === 'web').length,
+        waChats: convs.filter((c) => c.channel === 'whatsapp').length,
+        uniqueUsers,
+        aiOrdersCount: convs.filter((c) => Boolean(c.orderPlacedId)).length,
+        vipCount: customerPerks.filter((p) => p.discountPct >= 20).length,
+        goldCount: customerPerks.filter((p) => p.discountPct === 15).length,
+        silverCount: customerPerks.filter((p) => p.discountPct === 12).length,
+        starterCount: customerPerks.filter((p) => p.discountPct === 8).length
+      };
+      return sendJson(res, 200, {
+        ok: true,
+        stats,
+        conversations: convs.slice(0, 150),
+        customerPerks
+      });
+    }
+
     if (pathname === '/api/admin/wa/status' && req.method === 'GET') {
       if (!requireAdmin(req, {})) return sendJson(res, 401, { error: 'Unauthorized.' });
       const logs = Array.isArray(db.waLogs) ? db.waLogs : [];
@@ -4029,7 +4297,7 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
     if (pathname === '/api/admin/wa/broadcast' && req.method === 'POST') {
       const body = await readJsonBody(req);
       if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
-      if (waGateway.status !== 'ready') {
+      if (waGateway.status !== 'ready' && !(waGateway.status === 'connecting' && waGateway.hasSavedSession())) {
         return sendJson(res, 503, { error: 'WhatsApp connected nahi hai — pehle QR ya Pairing Code se connect karein.' });
       }
       const audience = String(body.audience || 'customers');
@@ -4196,6 +4464,9 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
 server.listen(PORT, () => {
   console.log(`Chatkaro Food Hub live server running at http://localhost:${PORT}`);
   runAutoCleanup();
+  if (db.waSessionSnapshot) {
+    waGateway.restoreSessionSnapshot(db.waSessionSnapshot);
+  }
   hydrateFromCloudGistOnBoot();
   refreshDailyAiCampaign(false).catch(() => {});
   if (waGateway.hasSavedSession() || (db.waSettings?.mode === 'openwa-http' && db.waSettings?.openwaUrl)) {

@@ -8,6 +8,7 @@ class OpenWaGateway {
     this.onLog = options.onLog || (() => {});
     this.onStatusChange = options.onStatusChange || (() => {});
     this.onIncomingMessage = options.onIncomingMessage || (async () => null);
+    this.onSessionUpdate = options.onSessionUpdate || (() => {});
 
     this.status = 'disconnected'; // disconnected | connecting | qr_ready | ready
     this.qrDataUrl = '';
@@ -17,9 +18,59 @@ class OpenWaGateway {
     this.connectedName = '';
     this.sock = null;
     this.reconnectTimer = null;
+    this._connectingPromise = null;
+    this._reconnectAttempts = 0;
+    this._snapshotTimer = null;
     this.broadcastRunning = false;
     this.broadcastProgress = { sent: 0, failed: 0, total: 0, active: false };
     this._handledMsgIds = new Set();
+  }
+
+  exportSessionSnapshot() {
+    try {
+      if (!fs.existsSync(this.authDir)) return null;
+      const entries = fs.readdirSync(this.authDir);
+      if (!entries.includes('creds.json')) return null;
+      const files = {};
+      for (const name of entries) {
+        const fp = path.join(this.authDir, name);
+        try {
+          const st = fs.statSync(fp);
+          if (st.isFile() && st.size <= 262144) {
+            files[name] = fs.readFileSync(fp, 'utf8');
+          }
+        } catch {}
+      }
+      return { updatedAt: Date.now(), files };
+    } catch {
+      return null;
+    }
+  }
+
+  restoreSessionSnapshot(snapshot) {
+    try {
+      if (!snapshot || !snapshot.files || !snapshot.files['creds.json']) return false;
+      fs.mkdirSync(this.authDir, { recursive: true });
+      for (const [name, content] of Object.entries(snapshot.files)) {
+        const safeName = path.basename(name);
+        if (!safeName || typeof content !== 'string') continue;
+        const fp = path.join(this.authDir, safeName);
+        if (!fs.existsSync(fp)) {
+          fs.writeFileSync(fp, content, 'utf8');
+        }
+      }
+      return this.hasSavedSession();
+    } catch {
+      return false;
+    }
+  }
+
+  _scheduleSessionBackup() {
+    clearTimeout(this._snapshotTimer);
+    this._snapshotTimer = setTimeout(() => {
+      const snap = this.exportSessionSnapshot();
+      if (snap) this.onSessionUpdate(snap);
+    }, 1500);
   }
 
   normalizePhone(raw) {
@@ -151,165 +202,215 @@ class OpenWaGateway {
 
     // Mode: Built-In OpenWA Baileys Engine (Runs directly inside Chatkaro on PC & Render!)
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    if (this._connectingPromise && !opts.forceRestart) {
+      return this._connectingPromise;
+    }
     if (this.sock && (this.status === 'ready' || this.status === 'connecting') && !opts.forceRestart) {
       return this.getPublicState();
     }
-    try {
-      if (this.sock) {
-        try { this.sock.end(undefined); } catch {}
-        this.sock = null;
-      }
-      this._setStatus('connecting');
-      fs.mkdirSync(this.authDir, { recursive: true });
 
-      const baileys = await import('@whiskeysockets/baileys');
-      const QRCode = (await import('qrcode')).default;
-      const makeWASocket = baileys.makeWASocket || baileys.default;
-      const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = baileys;
-
-      const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
-      let version;
+    const startBuiltin = async () => {
       try {
-        const v = await fetchLatestBaileysVersion();
-        version = v.version;
-      } catch {}
-
-      const silentLogger = {
-        level: 'silent',
-        trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {},
-        child() { return silentLogger; }
-      };
-
-      const sock = makeWASocket({
-        ...(version ? { version } : {}),
-        auth: state,
-        logger: silentLogger,
-        browser: Browsers.ubuntu('Chatkaro OpenWA'),
-        printQRInTerminal: false,
-        syncFullHistory: false,
-        markOnlineOnConnect: true
-      });
-      this.sock = sock;
-
-      sock.ev.on('creds.update', saveCreds);
-
-      sock.ev.on('connection.update', async (update) => {
-        const { connection, lastDisconnect, qr } = update;
-        if (qr) {
-          try {
-            this.qrDataUrl = await QRCode.toDataURL(qr, { width: 260, margin: 1 });
-            this._setStatus('qr_ready');
-          } catch {}
-        }
-        if (connection === 'open') {
-          this.qrDataUrl = '';
-          this.pairingCode = '';
-          this.lastError = '';
-          const rawId = sock.user?.id || '';
-          this.connectedPhone = rawId.split(':')[0].split('@')[0];
-          this.connectedName = sock.user?.name || 'Chatkaro WhatsApp';
-          this._setStatus('ready');
-        }
-        if (connection === 'close') {
-          const code = lastDisconnect?.error?.output?.statusCode;
-          const loggedOut = code === DisconnectReason.loggedOut || code === 401;
+        if (this.sock) {
+          const oldSock = this.sock;
           this.sock = null;
-          if (loggedOut) {
+          try {
+            oldSock.ev.removeAllListeners('connection.update');
+            oldSock.ev.removeAllListeners('creds.update');
+            oldSock.ev.removeAllListeners('messages.upsert');
+          } catch {}
+          try { oldSock.end(undefined); } catch {}
+        }
+        this._setStatus('connecting');
+        fs.mkdirSync(this.authDir, { recursive: true });
+
+        const baileys = await import('@whiskeysockets/baileys');
+        const QRCode = (await import('qrcode')).default;
+        const makeWASocket = baileys.makeWASocket || baileys.default;
+        const {
+          useMultiFileAuthState,
+          makeCacheableSignalKeyStore,
+          DisconnectReason,
+          fetchLatestBaileysVersion
+        } = baileys;
+
+        const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+        let version;
+        try {
+          const v = await fetchLatestBaileysVersion();
+          version = v.version;
+        } catch {}
+
+        const silentLogger = {
+          level: 'silent',
+          trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {},
+          child() { return silentLogger; }
+        };
+
+        const cachedKeys = typeof makeCacheableSignalKeyStore === 'function'
+          ? makeCacheableSignalKeyStore(state.keys, silentLogger)
+          : state.keys;
+
+        const sock = makeWASocket({
+          ...(version ? { version } : {}),
+          auth: { creds: state.creds, keys: cachedKeys },
+          logger: silentLogger,
+          browser: ['Chatkaro Food Hub', 'Chrome', '126.0.0'],
+          printQRInTerminal: false,
+          syncFullHistory: false,
+          markOnlineOnConnect: false,
+          emitOwnEvents: false,
+          connectTimeoutMs: 60000,
+          defaultQueryTimeoutMs: 60000,
+          keepAliveIntervalMs: 25000,
+          retryRequestDelayMs: 500
+        });
+        this.sock = sock;
+
+        sock.ev.on('creds.update', async () => {
+          try { await saveCreds(); } catch {}
+          this._scheduleSessionBackup();
+        });
+
+        sock.ev.on('connection.update', async (update) => {
+          if (this.sock !== sock) return; // Ignore events from superseded socket
+          const { connection, lastDisconnect, qr } = update;
+          if (qr) {
+            try {
+              this.qrDataUrl = await QRCode.toDataURL(qr, { width: 260, margin: 1 });
+              this._setStatus('qr_ready');
+            } catch {}
+          }
+          if (connection === 'open') {
             this.qrDataUrl = '';
             this.pairingCode = '';
-            this.connectedPhone = '';
-            this.lastError = 'WhatsApp logged out. Dobara QR scan karein.';
-            try { fs.rmSync(this.authDir, { recursive: true, force: true }); } catch {}
-            this._setStatus('disconnected');
-          } else {
-            this.lastError = lastDisconnect?.error?.message || 'Reconnecting...';
-            this._setStatus('connecting');
-            if (!this.reconnectTimer) {
-              this.reconnectTimer = setTimeout(() => {
-                this.reconnectTimer = null;
-                this.connect({ mode: 'builtin', forceRestart: true }).catch(() => {});
-              }, 3500);
+            this.lastError = '';
+            this._reconnectAttempts = 0;
+            const rawId = sock.user?.id || '';
+            this.connectedPhone = rawId.split(':')[0].split('@')[0];
+            this.connectedName = sock.user?.name || 'Chatkaro WhatsApp';
+            this._setStatus('ready');
+            this._scheduleSessionBackup();
+          }
+          if (connection === 'close') {
+            const code = lastDisconnect?.error?.output?.statusCode;
+            const loggedOut = code === DisconnectReason.loggedOut || code === 401;
+            const restartReq = code === DisconnectReason.restartRequired || code === 515;
+            const replaced = code === DisconnectReason.connectionReplaced || code === 440;
+            this.sock = null;
+            if (loggedOut) {
+              this.qrDataUrl = '';
+              this.pairingCode = '';
+              this.connectedPhone = '';
+              this.lastError = 'WhatsApp phone se unlink hua hai. Dobara QR scan karein.';
+              try { fs.rmSync(this.authDir, { recursive: true, force: true }); } catch {}
+              this.onSessionUpdate(null);
+              this._setStatus('disconnected');
+            } else {
+              this._reconnectAttempts += 1;
+              const waitMs = restartReq ? 600 : replaced ? 5000 : Math.min(15000, 2000 * this._reconnectAttempts);
+              this.lastError = restartReq ? '' : (replaced ? 'WhatsApp connection re-sync ho raha hai...' : (lastDisconnect?.error?.message || 'Auto-reconnecting...'));
+              this._setStatus('connecting');
+              if (!this.reconnectTimer) {
+                this.reconnectTimer = setTimeout(() => {
+                  this.reconnectTimer = null;
+                  this.connect({ mode: 'builtin', forceRestart: true }).catch(() => {});
+                }, waitMs);
+              }
             }
           }
-        }
-      });
+        });
 
-      sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify' || !Array.isArray(messages)) return;
-        for (const msg of messages) {
-          try {
-            const key = msg?.key;
-            if (!key || key.fromMe) continue;
-            const jid = key.remoteJid || '';
-            if (!jid || jid.endsWith('@g.us') || jid.endsWith('@newsletter') || jid === 'status@broadcast') continue;
-            if (this._handledMsgIds.has(key.id)) continue;
-            this._handledMsgIds.add(key.id);
-            if (this._handledMsgIds.size > 500) {
-              const first = this._handledMsgIds.values().next().value;
-              this._handledMsgIds.delete(first);
-            }
-            const m = msg.message || {};
-            const text = (
-              m.conversation ||
-              m.extendedTextMessage?.text ||
-              m.imageMessage?.caption ||
-              m.videoMessage?.caption ||
-              ''
-            ).trim();
-            if (!text) continue;
-            const fromPhone = jid.split('@')[0].split(':')[0];
-            const replyText = await this.onIncomingMessage({
-              fromPhone,
-              fromJid: jid,
-              senderName: msg.pushName || fromPhone,
-              text
-            });
-            if (replyText) {
-              try { await sock.sendPresenceUpdate('composing', jid); } catch {}
-              await new Promise((r) => setTimeout(r, 750));
-              await this.sendText(jid, replyText, { type: 'ai-reply', toName: msg.pushName || fromPhone });
-            }
-          } catch {}
-        }
-      });
-
-      if (opts.pairingPhone) {
-        const cleanPair = this.normalizePhone(opts.pairingPhone);
-        if (cleanPair && typeof sock.requestPairingCode === 'function' && !state.creds?.registered) {
-          setTimeout(async () => {
+        sock.ev.on('messages.upsert', async ({ messages, type }) => {
+          if (type !== 'notify' || !Array.isArray(messages)) return;
+          for (const msg of messages) {
             try {
-              const code = await sock.requestPairingCode(cleanPair);
-              this.pairingCode = code;
-              this._setStatus('qr_ready');
-            } catch (err) {
-              this.lastError = 'Pairing code error: ' + err.message;
-              this._setStatus('qr_ready');
-            }
-          }, 1800);
-        }
-      }
+              const key = msg?.key;
+              if (!key || key.fromMe) continue;
+              const jid = key.remoteJid || '';
+              if (!jid || jid.endsWith('@g.us') || jid.endsWith('@newsletter') || jid === 'status@broadcast') continue;
+              if (this._handledMsgIds.has(key.id)) continue;
+              this._handledMsgIds.add(key.id);
+              if (this._handledMsgIds.size > 500) {
+                const first = this._handledMsgIds.values().next().value;
+                this._handledMsgIds.delete(first);
+              }
+              const m = msg.message || {};
+              const text = (
+                m.conversation ||
+                m.extendedTextMessage?.text ||
+                m.imageMessage?.caption ||
+                m.videoMessage?.caption ||
+                ''
+              ).trim();
+              if (!text) continue;
+              const fromPhone = jid.split('@')[0].split(':')[0];
+              const replyText = await this.onIncomingMessage({
+                fromPhone,
+                fromJid: jid,
+                senderName: msg.pushName || fromPhone,
+                text
+              });
+              if (replyText) {
+                try { await sock.sendPresenceUpdate('composing', jid); } catch {}
+                await new Promise((r) => setTimeout(r, 700));
+                await this.sendText(jid, replyText, { type: 'ai-reply', toName: msg.pushName || fromPhone });
+              }
+            } catch {}
+          }
+        });
 
-      return this.getPublicState();
-    } catch (err) {
-      this.lastError = err.message;
-      this._setStatus('disconnected');
-      throw err;
-    }
+        if (opts.pairingPhone) {
+          const cleanPair = this.normalizePhone(opts.pairingPhone);
+          if (cleanPair && typeof sock.requestPairingCode === 'function' && !state.creds?.registered) {
+            setTimeout(async () => {
+              try {
+                const code = await sock.requestPairingCode(cleanPair);
+                this.pairingCode = code;
+                this._setStatus('qr_ready');
+              } catch (err) {
+                this.lastError = 'Pairing code error: ' + err.message;
+                this._setStatus('qr_ready');
+              }
+            }, 1800);
+          }
+        }
+
+        return this.getPublicState();
+      } catch (err) {
+        this.lastError = err.message;
+        this._setStatus('disconnected');
+        throw err;
+      } finally {
+        this._connectingPromise = null;
+      }
+    };
+
+    this._connectingPromise = startBuiltin();
+    return this._connectingPromise;
   }
 
   async disconnect() {
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    clearTimeout(this._snapshotTimer);
     const s = this.getSettings() || {};
     if (s.mode === 'openwa-http' && s.openwaUrl) {
       const sid = s.openwaSessionId || 'chatkaro';
       await this.openWaRequest('POST', `/sessions/${encodeURIComponent(sid)}/logout`, {}).catch(() => {});
     }
     if (this.sock) {
-      try { await this.sock.logout(); } catch {}
-      try { this.sock.end(undefined); } catch {}
+      const oldSock = this.sock;
       this.sock = null;
+      try {
+        oldSock.ev.removeAllListeners('connection.update');
+        oldSock.ev.removeAllListeners('creds.update');
+        oldSock.ev.removeAllListeners('messages.upsert');
+      } catch {}
+      try { await oldSock.logout(); } catch {}
+      try { oldSock.end(undefined); } catch {}
     }
     try { fs.rmSync(this.authDir, { recursive: true, force: true }); } catch {}
+    this.onSessionUpdate(null);
     this.qrDataUrl = '';
     this.pairingCode = '';
     this.connectedPhone = '';
@@ -340,12 +441,31 @@ class OpenWaGateway {
         if (!chatId) throw new Error('Invalid recipient phone');
         await this.openWaRequest('POST', `/sessions/${encodeURIComponent(sid)}/messages/send-text`, { chatId, text: cleanText });
       } else {
+        // Wait up to 8s if socket is mid-reconnect (e.g. brief 515 stream restart)
+        let waited = 0;
+        while ((!this.sock || this.status !== 'ready') && waited < 8000) {
+          if (this.status === 'disconnected' && !this.hasSavedSession()) break;
+          await new Promise((r) => setTimeout(r, 250));
+          waited += 250;
+        }
         if (!this.sock || this.status !== 'ready') {
           throw new Error('WhatsApp connected nahi hai (Admin -> OpenWA WA me QR scan karein).');
         }
-        const jid = this.toWaJid(phoneOrJid);
+        let jid = this.toWaJid(phoneOrJid);
         if (!jid) throw new Error('Invalid recipient phone');
-        await this.sock.sendMessage(jid, { text: cleanText });
+        if (!jid.includes('@lid') && typeof this.sock.onWhatsApp === 'function') {
+          try {
+            const check = await this.sock.onWhatsApp(normPhone);
+            if (Array.isArray(check) && check[0]?.jid) jid = check[0].jid;
+          } catch {}
+        }
+        try {
+          await this.sock.sendMessage(jid, { text: cleanText });
+        } catch (sendErr) {
+          await new Promise((r) => setTimeout(r, 700));
+          if (!this.sock || this.status !== 'ready') throw sendErr;
+          await this.sock.sendMessage(jid, { text: cleanText });
+        }
       }
       const entry = { ...logBase, status: 'sent', error: '' };
       this.onLog(entry);
