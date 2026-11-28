@@ -1,0 +1,6 @@
+node_modules/
+wa-session/
+*.log
+*.idsig
+.DS_Store
+Thumbs.db

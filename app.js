@@ -549,6 +549,27 @@
         showToast(`➕ Waiter ${d.waiterName} added item (+₹${d.addedSum}) to #${d.orderId}`);
       } catch {}
     });
+    es.addEventListener('wa-status', (ev) => {
+      try {
+        const st = JSON.parse(ev.data);
+        if (!appState.waDash) appState.waDash = { gateway: st, stats: {}, waSettings: {}, logs: [] };
+        appState.waDash.gateway = st;
+        if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'whatsapp') {
+          renderAdminDashboard();
+        }
+      } catch {}
+    });
+    es.addEventListener('wa-log', (ev) => {
+      try {
+        const log = JSON.parse(ev.data);
+        if (appState.waDash) {
+          appState.waDash.logs = [log, ...(appState.waDash.logs || [])].slice(0, 120);
+          if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'whatsapp') {
+            renderAdminDashboard();
+          }
+        }
+      } catch {}
+    });
     es.onerror = () => {
       $('syncStatusBadge').textContent = '● Reconnecting...';
     };
@@ -1381,21 +1402,25 @@
     return /^[6-9]\d{9}$/.test(d) && !/^(\d)\1{9}$/.test(d) && d !== '1234567890' && d !== '9876543210';
   }
 
+  let loginOtpChannel = 'gmail';
+
   $('sendGmailOtpBtn')?.addEventListener('click', async () => {
     const name = $('gNameInput').value.trim();
     const email = $('gEmailInput').value.trim().toLowerCase();
     const phone = $('gPhoneInput').value.trim();
     if (!email || !/^[^\s@]+@(gmail|googlemail)\.com$/i.test(email)) {
-      return showToast('Please enter a valid @gmail.com email first!');
+      return showToast('Gmail OTP ke liye valid @gmail.com email dalein!');
     }
     if (!isValidIndianPhoneJS(phone)) {
       return showToast('Galat Mobile Number! Sahi 10-digit Indian mobile (6-9 se shuru) dalein.');
     }
     const btn = $('sendGmailOtpBtn');
     btn.disabled = true;
-    btn.textContent = 'Sending OTP...';
+    btn.textContent = 'Sending...';
     try {
       const res = await api('/api/auth/send-otp', 'POST', { name, email, phone });
+      loginOtpChannel = 'gmail';
+      if ($('otpVerifyLabel')) $('otpVerifyLabel').textContent = 'Enter 6-Digit OTP from your Gmail *';
       $('otpVerifyBox')?.classList.remove('hidden');
       $('gOtpInput')?.focus();
       showToast(res.message || '📩 6-Digit OTP sent to your Gmail!');
@@ -1403,16 +1428,45 @@
       showToast(err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = '📩 Resend OTP';
+      btn.textContent = '📩 Gmail OTP';
+    }
+  });
+
+  $('sendWaOtpBtn')?.addEventListener('click', async () => {
+    const name = $('gNameInput').value.trim();
+    const email = $('gEmailInput').value.trim().toLowerCase();
+    const phone = $('gPhoneInput').value.trim();
+    if (!name) return showToast('Apna Full Name enter karein!');
+    if (!isValidIndianPhoneJS(phone)) {
+      return showToast('Galat Mobile Number! Sahi 10-digit Indian WhatsApp number (6-9 se shuru) dalein.');
+    }
+    const btn = $('sendWaOtpBtn');
+    btn.disabled = true;
+    btn.textContent = 'Sending WA OTP...';
+    try {
+      const res = await api('/api/auth/send-wa-otp', 'POST', { name, email, phone });
+      loginOtpChannel = 'whatsapp';
+      if ($('otpVerifyLabel')) $('otpVerifyLabel').textContent = 'Enter 6-Digit OTP received on WhatsApp *';
+      $('otpVerifyBox')?.classList.remove('hidden');
+      $('gOtpInput')?.focus();
+      showToast(res.message || '📲 6-Digit OTP sent to your WhatsApp!');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📲 WhatsApp OTP';
     }
   });
 
   $('verifyGmailOtpBtn')?.addEventListener('click', async () => {
     const email = $('gEmailInput').value.trim().toLowerCase();
+    const phone = $('gPhoneInput').value.trim();
     const otp = $('gOtpInput').value.trim();
-    if (!otp) return showToast('Enter the 6-digit OTP code from your Gmail!');
+    if (!otp) return showToast('Enter the 6-digit OTP code!');
     try {
-      const res = await api('/api/auth/verify-otp', 'POST', { email, otp });
+      const res = loginOtpChannel === 'whatsapp'
+        ? await api('/api/auth/verify-wa-otp', 'POST', { phone, otp })
+        : await api('/api/auth/verify-otp', 'POST', { email, otp });
       appState.user = res.customer;
       localStorage.setItem('chatkaro_user', JSON.stringify(appState.user));
       $('googleLoginModal').classList.add('hidden');
@@ -1420,7 +1474,7 @@
       renderAuthUI();
       renderCart();
       renderMyOrderBanner();
-      showToast(`✅ Gmail Verified! Welcome ${appState.user.name}`);
+      showToast(`${loginOtpChannel === 'whatsapp' ? '📲 WhatsApp' : '✅ Gmail'} Verified! Welcome ${appState.user.name}`);
       if (appState.pendingOrderAfterLogin) {
         appState.pendingOrderAfterLogin = false;
         openCart();
@@ -1434,8 +1488,10 @@
     e.preventDefault();
     if (!$('otpVerifyBox')?.classList.contains('hidden') && $('gOtpInput')?.value.trim()) {
       $('verifyGmailOtpBtn')?.click();
-    } else {
+    } else if ($('gEmailInput')?.value.trim()) {
       $('sendGmailOtpBtn')?.click();
+    } else {
+      $('sendWaOtpBtn')?.click();
     }
   });
 
@@ -3486,7 +3542,7 @@
         <small>Served: ${sales.servedOrdersCount} • Menu: ${appState.menu.length}</small>
       </div>`;
 
-    ['Sales', 'Orders', 'Menu', 'Ads', 'Tables', 'Photos', 'Reviews', 'Chat', 'Apps', 'Staff', 'Colors'].forEach((name) => {
+    ['Sales', 'Orders', 'Menu', 'Ads', 'Tables', 'Photos', 'Reviews', 'Chat', 'Apps', 'Staff', 'Whatsapp', 'Colors'].forEach((name) => {
       $('adminTab' + name)?.classList.toggle('hidden', activeAdminTab !== name.toLowerCase());
     });
 
@@ -5019,6 +5075,247 @@
             showToast(err.message);
           }
         });
+      });
+    }
+
+    // 8B. OPENWA WHATSAPP GATEWAY, BROADCAST, AI CHAT & ANALYTICS DASHBOARD
+    if (activeAdminTab === 'whatsapp') {
+      if (!appState.waDashLoadedAt || Date.now() - appState.waDashLoadedAt > 4000) {
+        appState.waDashLoadedAt = Date.now();
+        api('/api/admin/wa/status', 'GET', null, pinHeaders).then((d) => {
+          appState.waDash = d;
+          if (activeAdminTab === 'whatsapp') renderAdminDashboard();
+        }).catch(() => {});
+      }
+      const dash = appState.waDash || { gateway: { status: appState.settings.waStatus || 'disconnected' }, waSettings: {}, stats: {}, logs: [] };
+      const gw = dash.gateway || {};
+      const ws = dash.waSettings || {};
+      const st = dash.stats || {};
+      const logs = Array.isArray(dash.logs) ? dash.logs : [];
+      const waFilter = appState.waLogFilter || 'all';
+      const filteredLogs = logs.filter((l) => {
+        if (waFilter === 'all') return true;
+        if (waFilter === 'failed') return l.status === 'failed';
+        if (waFilter === 'offer') return ['discount', 'new-dish', 'offer'].includes(l.type);
+        if (waFilter === 'ai') return ['in-chat', 'ai-reply'].includes(l.type);
+        return l.type === waFilter;
+      });
+      const stBadgeColor = gw.status === 'ready' ? '#16a34a' : gw.status === 'qr_ready' ? '#f59e0b' : gw.status === 'connecting' ? '#3b82f6' : '#dc2626';
+      const stLabel = gw.status === 'ready' ? 'CONNECTED 🟢' : gw.status === 'qr_ready' ? 'SCAN QR / PAIR 🟡' : gw.status === 'connecting' ? 'CONNECTING...' : 'DISCONNECTED 🔴';
+
+      $('adminTabWhatsapp').innerHTML = `
+        <div class="admin-table-card" style="background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:2px solid #86efac;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3 style="margin:0;color:#14532d;">📲 OpenWA WhatsApp Gateway &amp; Analytics</h3>
+              <p class="muted small" style="margin:4px 0 0;">OTP Login + Auto New-Dish &amp; Discount Alerts + Order Bills + Customer Broadcast + 24×7 AI WhatsApp Chat</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <span class="tag" style="background:${stBadgeColor};color:#fff;font-weight:800;padding:6px 12px;">${stLabel}</span>
+              ${gw.connectedPhone ? `<span class="tag" style="background:#1e293b;color:#fff;">📞 +${esc(gw.connectedPhone)} ${gw.connectedName ? `(${esc(gw.connectedName)})` : ''}</span>` : ''}
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px;">
+            <div class="kpi-card" style="background:#fff;border:1px solid #bbf7d0;"><span>Sent Total</span><strong style="color:#15803d;">${Number(st.totalSent || 0)}</strong><small>Delivered OK</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #fde68a;"><span>AI Chats</span><strong style="color:#d97706;">${Number(st.aiReplies || 0)}</strong><small>Incoming: ${Number(st.totalIncoming || 0)}</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #bfdbfe;"><span>OTP Sent</span><strong style="color:#1d4ed8;">${Number(st.otpSent || 0)}</strong><small>Login Verified</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #fbcfe8;"><span>Offer / New Dish</span><strong style="color:#be185d;">${Number(st.discountSent || 0)}</strong><small>Auto Alerts</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #ddd6fe;"><span>Broadcast + Bills</span><strong style="color:#6d28d9;">${Number(st.broadcastSent || 0) + Number(st.billSent || 0)}</strong><small>Bills: ${Number(st.billSent || 0)}</small></div>
+            <div class="kpi-card" style="background:#fff;border:1px solid #fecaca;"><span>Audience Reach</span><strong style="color:#0f172a;">${Number(st.customerAudienceCount || 0)} / ${Number(st.staffAudienceCount || 0)}</strong><small>Cust / Staff • Fail: ${Number(st.totalFailed || 0)}</small></div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:14px;">
+          <!-- Connection & QR / Pairing Code Box -->
+          <div class="admin-table-card">
+            <h4>🔗 1. Connect WhatsApp (QR Scan ya 8-Digit Code)</h4>
+            <label style="font-size:0.8rem;font-weight:700;display:block;margin-top:6px;">OpenWA Engine Mode</label>
+            <select id="waModeSelect" style="width:100%;margin:4px 0 8px;">
+              <option value="builtin" ${ws.mode !== 'openwa-http' ? 'selected' : ''}>⚡ Built-in OpenWA Baileys (Render &amp; Local Ready — Recommended)</option>
+              <option value="openwa-http" ${ws.mode === 'openwa-http' ? 'selected' : ''}>🖥️ External OpenWA REST Server (localhost:2785 / Custom URL)</option>
+            </select>
+            <div id="waExternalFields" class="${ws.mode === 'openwa-http' ? '' : 'hidden'}" style="margin-bottom:8px;padding:8px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
+              <input type="url" id="waOpenwaUrl" value="${esc(ws.openwaUrl || 'http://127.0.0.1:2785')}" placeholder="OpenWA Server URL (e.g. http://127.0.0.1:2785)" style="width:100%;margin-bottom:6px;" />
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <input type="password" id="waOpenwaApiKey" placeholder="API Key (if set)" />
+                <input type="text" id="waOpenwaSession" value="${esc(ws.openwaSessionId || 'chatkaro')}" placeholder="Session ID" />
+              </div>
+              <p class="muted small" style="margin:6px 0 0;">Webhook URL to paste in OpenWA: <code>${window.location.origin}/api/openwa/webhook</code></p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="btn btn-primary" id="waConnectQrBtn">📷 Connect / Generate QR</button>
+              <button type="button" class="btn btn-outline" id="waDisconnectBtn">🔌 Logout / Reset</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              <input type="tel" id="waPairPhoneInput" placeholder="Ya 10-digit WhatsApp No. se Pairing Code paayein" style="flex:1;" />
+              <button type="button" class="btn btn-dark" id="waPairBtn">🔢 Pair Code</button>
+            </div>
+            ${gw.lastError ? `<p style="color:#dc2626;font-size:0.8rem;margin:8px 0 0;">⚠️ ${esc(gw.lastError)}</p>` : ''}
+            ${gw.pairingCode ? `<div style="margin-top:10px;padding:12px;background:#fef3c7;border:2px dashed #f59e0b;border-radius:12px;text-align:center;"><small style="color:#92400e;font-weight:700;">WhatsApp → Linked Devices → Link with phone number me yeh code dalein:</small><div style="font-size:1.75rem;font-weight:900;letter-spacing:4px;color:#111;margin-top:4px;">${esc(gw.pairingCode)}</div></div>` : ''}
+            ${gw.qrDataUrl ? `<div style="margin-top:10px;text-align:center;background:#fff;padding:12px;border-radius:12px;border:1px solid #cbd5e1;"><img src="${gw.qrDataUrl}" alt="OpenWA WhatsApp QR" style="width:220px;height:220px;border-radius:8px;" /><p class="muted small" style="margin:6px 0 0;">WhatsApp → Linked Devices → Link a Device → Scan QR</p></div>` : ''}
+          </div>
+
+          <!-- Automation Toggles + Custom Broadcast -->
+          <div class="admin-table-card">
+            <h4>⚙️ 2. Smart Automations &amp; AI Chat</h4>
+            <div style="display:grid;gap:6px;margin-top:8px;font-size:0.86rem;">
+              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoAi" ${ws.aiAutoReplyEnabled !== false ? 'checked' : ''} /> 🤖 <strong>WhatsApp AI Chat:</strong> Customers ke message par Chatkaro AI auto-reply &amp; order booking kare</label>
+              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoDisc" ${ws.autoSendDiscounts !== false ? 'checked' : ''} /> 🏷️ <strong>Auto Discount / Daily Deal Alerts:</strong> Discount % ya Daily Deal update hote hi sab customers ko WhatsApp jaye</label>
+              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoDish" ${ws.autoSendNewDish !== false ? 'checked' : ''} /> 🆕 <strong>Auto New-Dish Alert:</strong> Nayi dish add hote hi customers ko WhatsApp alert jaye</label>
+              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoBills" ${ws.autoSendBills !== false ? 'checked' : ''} /> 🧾 <strong>Auto WhatsApp Order Bill:</strong> Order place hote hi bill customer ke WhatsApp par jaye</label>
+            </div>
+            <button type="button" class="btn btn-dark" id="waSaveSettingsBtn" style="margin-top:10px;">💾 Save OpenWA Settings</button>
+
+            <hr style="margin:14px 0;border:none;border-top:1px solid #e2e8f0;" />
+            <h4>📢 3. Custom Message / Bulk Broadcast Sender</h4>
+            <select id="waBroadcastAudience" style="width:100%;margin-bottom:6px;">
+              <option value="customers">👥 All Registered Customers (${Number(st.customerAudienceCount || 0)} numbers)</option>
+              <option value="staff">🛎️🛵 All Staff — Waiters &amp; Riders (${Number(st.staffAudienceCount || 0)} numbers)</option>
+              <option value="all">🌐 Everyone — Customers + Staff</option>
+              <option value="single">📱 Single Phone Number (Test / Custom)</option>
+            </select>
+            <input type="tel" id="waSinglePhoneInput" class="hidden" placeholder="Enter 10-digit WhatsApp Number (e.g. 9876543210)" style="width:100%;margin-bottom:6px;" />
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+              <button type="button" class="btn btn-outline wa-tpl-btn" data-tpl="🎉 *Chatkaro Food Hub Special Offer!*\nAaj hi order karein aur payein *15% OFF* sabhi Pure Veg dishes par!\n👉 https://chatkara-28df.onrender.com" style="font-size:0.74rem;padding:4px 8px;">🏷️ Discount Template</button>
+              <button type="button" class="btn btn-outline wa-tpl-btn" data-tpl="🍲 *Aaj Ka Fresh Menu Live Hai!*\nGarma-garam Kaju Curry, Masala Dosa aur Punjabi Thali sirf aapke liye.\n👉 https://chatkara-28df.onrender.com" style="font-size:0.74rem;padding:4px 8px;">🍲 Weekend Menu</button>
+            </div>
+            <textarea id="waBroadcastMsg" rows="3" placeholder="Sabhi customers ya kisi ek number ko bhejne ke liye custom message likhein..." style="width:100%;margin-bottom:6px;"></textarea>
+            <button type="button" class="btn btn-primary" id="waBroadcastBtn" style="width:100%;">🚀 Send Custom WhatsApp Message</button>
+            ${gw.broadcastProgress?.active ? `<p class="muted small" style="margin-top:6px;color:#15803d;">⏳ Sending Broadcast: ${gw.broadcastProgress.sent}/${gw.broadcastProgress.total} sent (${gw.broadcastProgress.failed} failed)...</p>` : ''}
+          </div>
+        </div>
+
+        <!-- Analytics Message Logs Table -->
+        <div class="admin-table-card" style="margin-top:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <h4 style="margin:0;">📊 WhatsApp Message Delivery &amp; AI Chat Dashboard (${filteredLogs.length})</h4>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${[
+                ['all', 'All'],
+                ['broadcast', 'Broadcasts'],
+                ['offer', 'Discounts & New Dish'],
+                ['ai', 'AI Chat'],
+                ['otp', 'OTP Logins'],
+                ['bill', 'Bills'],
+                ['failed', 'Failed']
+              ].map(([k, lbl]) => `<button type="button" class="btn ${waFilter === k ? 'btn-primary' : 'btn-outline'} wa-log-filter-btn" data-wf="${k}" style="font-size:0.75rem;padding:4px 9px;">${lbl}</button>`).join('')}
+              <button type="button" class="btn btn-outline" id="waRefreshDashBtn" style="font-size:0.75rem;padding:4px 9px;">🔄 Refresh</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
+              <thead>
+                <tr style="text-align:left;border-bottom:2px solid #e2e8f0;color:#475569;">
+                  <th style="padding:6px;">Time</th>
+                  <th style="padding:6px;">Customer / Number</th>
+                  <th style="padding:6px;">Type</th>
+                  <th style="padding:6px;">Message</th>
+                  <th style="padding:6px;">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredLogs.length ? filteredLogs.slice(0, 60).map((l) => `
+                  <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:6px;white-space:nowrap;">${new Date(l.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td>
+                    <td style="padding:6px;"><strong>${esc(l.toName || 'Guest')}</strong><br/><small class="muted">+${esc(l.toPhone)}</small></td>
+                    <td style="padding:6px;"><span class="tag">${esc(l.type)}</span></td>
+                    <td style="padding:6px;max-width:340px;">${esc(l.textPreview)}</td>
+                    <td style="padding:6px;"><span class="tag" style="background:${l.status === 'sent' ? '#dcfce7' : l.status === 'received' ? '#dbeafe' : '#fee2e2'};color:${l.status === 'sent' ? '#166534' : l.status === 'received' ? '#1e40af' : '#991b1b'};">${esc(l.status)}</span>${l.error ? `<br/><small style="color:#dc2626;">${esc(l.error)}</small>` : ''}</td>
+                  </tr>
+                `).join('') : `<tr><td colspan="5" class="muted" style="padding:14px;text-align:center;">Abhi koi WhatsApp activity log nahi hai. Upar se Connect QR dabakar WhatsApp link karein!</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      const refreshWaDash = async () => {
+        const d = await api('/api/admin/wa/status', 'GET', null, pinHeaders);
+        appState.waDash = d;
+        appState.waDashLoadedAt = Date.now();
+        renderAdminDashboard();
+      };
+
+      $('waModeSelect')?.addEventListener('change', () => {
+        $('waExternalFields')?.classList.toggle('hidden', $('waModeSelect').value !== 'openwa-http');
+      });
+      $('waBroadcastAudience')?.addEventListener('change', () => {
+        $('waSinglePhoneInput')?.classList.toggle('hidden', $('waBroadcastAudience').value !== 'single');
+      });
+      $('adminTabWhatsapp').querySelectorAll('.wa-tpl-btn').forEach((b) => {
+        b.addEventListener('click', () => { $('waBroadcastMsg').value = b.dataset.tpl || ''; });
+      });
+      $('adminTabWhatsapp').querySelectorAll('.wa-log-filter-btn').forEach((b) => {
+        b.addEventListener('click', () => { appState.waLogFilter = b.dataset.wf; renderAdminDashboard(); });
+      });
+      $('waRefreshDashBtn')?.addEventListener('click', () => refreshWaDash().catch((e) => showToast(e.message)));
+
+      $('waSaveSettingsBtn')?.addEventListener('click', async () => {
+        try {
+          await api('/api/admin/wa/settings', 'POST', {
+            mode: $('waModeSelect').value,
+            openwaUrl: $('waOpenwaUrl')?.value || '',
+            openwaApiKey: $('waOpenwaApiKey')?.value || '',
+            openwaSessionId: $('waOpenwaSession')?.value || 'chatkaro',
+            aiAutoReplyEnabled: $('waAutoAi').checked,
+            autoSendDiscounts: $('waAutoDisc').checked,
+            autoSendNewDish: $('waAutoDish').checked,
+            autoSendBills: $('waAutoBills').checked
+          }, pinHeaders);
+          showToast('✅ OpenWA Settings saved!');
+          await refreshWaDash();
+        } catch (err) { showToast(err.message); }
+      });
+
+      $('waConnectQrBtn')?.addEventListener('click', async () => {
+        try {
+          await api('/api/admin/wa/settings', 'POST', {
+            mode: $('waModeSelect').value,
+            openwaUrl: $('waOpenwaUrl')?.value || '',
+            openwaApiKey: $('waOpenwaApiKey')?.value || '',
+            openwaSessionId: $('waOpenwaSession')?.value || 'chatkaro'
+          }, pinHeaders);
+          await api('/api/admin/wa/connect', 'POST', { mode: $('waModeSelect').value, forceRestart: true }, pinHeaders);
+          showToast('📷 WhatsApp QR / Session initializing...');
+          await refreshWaDash();
+          setTimeout(() => refreshWaDash().catch(() => {}), 2500);
+        } catch (err) { showToast(err.message); }
+      });
+
+      $('waPairBtn')?.addEventListener('click', async () => {
+        const p = $('waPairPhoneInput').value.trim();
+        if (!p) return showToast('Enter 10-digit WhatsApp mobile number for Pairing Code!');
+        try {
+          await api('/api/admin/wa/connect', 'POST', { mode: $('waModeSelect').value, pairingPhone: p, forceRestart: true }, pinHeaders);
+          showToast('🔢 Generating 8-digit Pairing Code...');
+          setTimeout(() => refreshWaDash().catch(() => {}), 2200);
+        } catch (err) { showToast(err.message); }
+      });
+
+      $('waDisconnectBtn')?.addEventListener('click', async () => {
+        try {
+          await api('/api/admin/wa/disconnect', 'POST', {}, pinHeaders);
+          showToast('🔌 WhatsApp Disconnected.');
+          await refreshWaDash();
+        } catch (err) { showToast(err.message); }
+      });
+
+      $('waBroadcastBtn')?.addEventListener('click', async () => {
+        const audience = $('waBroadcastAudience').value;
+        const text = $('waBroadcastMsg').value.trim();
+        if (!text) return showToast('Message likhein pehle!');
+        try {
+          if (audience === 'single') {
+            const phone = $('waSinglePhoneInput').value.trim();
+            if (!phone) return showToast('10-digit mobile number enter karein!');
+            await api('/api/admin/wa/send', 'POST', { phone, text }, pinHeaders);
+            showToast('📲 WhatsApp message sent!');
+          } else {
+            const r = await api('/api/admin/wa/broadcast', 'POST', { audience, text }, pinHeaders);
+            showToast(`🚀 Broadcast started for ${r.queued} contacts!`);
+          }
+          await refreshWaDash();
+        } catch (err) { showToast(err.message); }
       });
     }
 

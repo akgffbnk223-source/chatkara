@@ -5,6 +5,7 @@ const https = require('https');
 const tls = require('tls');
 const crypto = require('crypto');
 const { URL } = require('url');
+const { OpenWaGateway } = require('./wa-gateway');
 
 const PORT = Number(process.env.PORT || 8765);
 const ROOT_DIR = __dirname;
@@ -127,6 +128,17 @@ function createDefaultDb() {
     staffProfiles: {},
     salaryPayouts: [],
     staffAdjustments: { waiters: {}, drivers: {} },
+    waSettings: {
+      mode: 'builtin',
+      openwaUrl: '',
+      openwaApiKey: '',
+      openwaSessionId: 'chatkaro',
+      aiAutoReplyEnabled: true,
+      autoSendDiscounts: true,
+      autoSendNewDish: true,
+      autoSendBills: true
+    },
+    waLogs: [],
     reviews: [
       {
         id: 'rev-1',
@@ -284,6 +296,11 @@ function loadDb() {
       }
       if (!parsed.staffAdjustments.waiters) parsed.staffAdjustments.waiters = {};
       if (!parsed.staffAdjustments.drivers) parsed.staffAdjustments.drivers = {};
+      if (!parsed.waSettings || typeof parsed.waSettings !== 'object') parsed.waSettings = def.waSettings;
+      Object.keys(def.waSettings).forEach((k) => {
+        if (parsed.waSettings[k] === undefined) parsed.waSettings[k] = def.waSettings[k];
+      });
+      if (!Array.isArray(parsed.waLogs)) parsed.waLogs = [];
       if (Array.isArray(parsed.tables)) {
         const defTMap = new Map(def.tables.map((t) => [t.id, t]));
         parsed.tables = parsed.tables.map((t) => ({
@@ -373,6 +390,121 @@ const adminTokens = new Set();
 const staffTokens = new Set();
 const pendingOtps = new Map(); // email -> { otp, name, phone, expiresAt, attempts }
 const pinAttempts = new Map(); // ip -> { count, lockedUntil }
+
+const waChatHistories = new Map(); // phone -> [{ role, text }]
+
+function appendWaLog(entry) {
+  if (!Array.isArray(db.waLogs)) db.waLogs = [];
+  db.waLogs.unshift(entry);
+  if (db.waLogs.length > 500) db.waLogs = db.waLogs.slice(0, 500);
+  saveDb();
+  broadcast('wa-log', entry);
+}
+
+function getAllCustomerPhones() {
+  const seen = new Set();
+  const list = [];
+  const pushPhone = (rawPhone, name) => {
+    const norm = waGateway.normalizePhone(rawPhone);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    list.push({ phone: norm, name: String(name || 'Customer').trim() });
+  };
+  Object.values(db.customers || {}).filter((c) => !c.isFake).forEach((c) => pushPhone(c.phone, c.name));
+  (db.orders || []).filter((o) => !o.isFake).forEach((o) => pushPhone(o.customerPhone, o.customerName));
+  return list;
+}
+
+function getAllStaffPhones() {
+  const seen = new Set();
+  const list = [];
+  Object.values(db.staffProfiles || {}).forEach((sp) => {
+    const norm = waGateway.normalizePhone(sp.phone);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    list.push({ phone: norm, name: sp.name || sp.role || 'Staff', role: sp.role || 'waiter' });
+  });
+  return list;
+}
+
+async function handleIncomingWaMessage({ fromPhone, senderName, text }) {
+  const ws = db.waSettings || {};
+  const cleanPhone = waGateway.normalizePhone(fromPhone) || String(fromPhone || '');
+  appendWaLog({
+    id: 'wa-in-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100),
+    toPhone: cleanPhone,
+    toName: senderName || cleanPhone || 'WhatsApp Guest',
+    type: 'in-chat',
+    textPreview: String(text || '').slice(0, 220),
+    status: 'received',
+    error: '',
+    at: Date.now()
+  });
+
+  if (ws.aiAutoReplyEnabled === false) return null;
+  const hist = waChatHistories.get(cleanPhone) || [];
+  let reply = '';
+  let action = null;
+  const activeKey = getActiveGeminiKey();
+  if (activeKey) {
+    try {
+      const resAi = await callGeminiApi(activeKey, text, hist, 420);
+      const parsedAi = parseAiOrderAction(resAi.text, text);
+      reply = parsedAi.cleanReply;
+      action = parsedAi.action;
+    } catch {
+      const parsedFb = parseAiOrderAction(smartMenuFallbackReply(text), text);
+      reply = parsedFb.cleanReply;
+      action = parsedFb.action;
+    }
+  } else {
+    const parsedFb = parseAiOrderAction(smartMenuFallbackReply(text), text);
+    reply = parsedFb.cleanReply;
+    action = parsedFb.action;
+  }
+
+  // Handle AI auto-order via WhatsApp if customer is already registered and confirms order
+  if (action && action.placeNow && Array.isArray(action.items) && action.items.length) {
+    const lastTen = cleanPhone.slice(-10);
+    const matchedCust = Object.values(db.customers || {}).find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(lastTen));
+    if (matchedCust && action.orderType !== 'delivery') {
+      try {
+        const created = createOrderFromPayload({
+          customerName: matchedCust.name || senderName || 'WhatsApp Guest',
+          customerEmail: matchedCust.email,
+          customerPhone: lastTen,
+          orderType: action.orderType || 'parcel',
+          paymentMethod: 'cash',
+          items: action.items
+        });
+        reply += `\n\n✅ *Order #${created.id} Confirmed!* Total: ₹${created.total} (${created.orderType.toUpperCase()}). Track live on https://chatkara-28df.onrender.com`;
+      } catch {}
+    }
+  }
+
+  const nextHist = [...hist, { role: 'user', text }, { role: 'model', text: reply }].slice(-10);
+  waChatHistories.set(cleanPhone, nextHist);
+  return reply;
+}
+
+const waGateway = new OpenWaGateway({
+  authDir: path.join(ROOT_DIR, 'wa-session', 'default'),
+  getSettings: () => db.waSettings || {},
+  onLog: appendWaLog,
+  onStatusChange: (st) => {
+    broadcast('wa-status', st);
+  },
+  onIncomingMessage: handleIncomingWaMessage
+});
+
+function notifyCustomersWhatsapp(text, type = 'offer', onlySettingKey = '') {
+  const ws = db.waSettings || {};
+  if (onlySettingKey && ws[onlySettingKey] === false) return;
+  if (waGateway.status !== 'ready') return;
+  const recipients = getAllCustomerPhones();
+  if (!recipients.length) return;
+  waGateway.sendBroadcast(recipients, text, type, 1500).catch(() => {});
+}
 const pendingPayments = new Map(); // txnId -> checkout snapshot
 
 function requireStaffOrAdmin(req, body) {
@@ -1036,6 +1168,8 @@ function getPublicSnapshot() {
       hasPlacesKey: Boolean(db.settings.googlePlacesApiKey && db.settings.googlePlaceId),
       hasGeminiKey: Boolean(getActiveGeminiKey()),
       hasEmailOtp: Boolean((db.settings.smtpUser || process.env.SMTP_USER) && (db.settings.smtpPass || process.env.SMTP_PASS) || (db.settings.resendApiKey || process.env.RESEND_API_KEY)),
+      hasWhatsAppOtp: waGateway.status === 'ready',
+      waStatus: waGateway.status,
       merchantUpiId: db.settings.merchantUpiId || process.env.MERCHANT_UPI_ID || '',
       razorpayKeyId: db.settings.razorpayKeyId || process.env.RAZORPAY_KEY_ID || '',
       hasRazorpay: Boolean((db.settings.razorpayKeyId || process.env.RAZORPAY_KEY_ID) && (db.settings.razorpayKeySecret || process.env.RAZORPAY_KEY_SECRET)),
@@ -1197,6 +1331,11 @@ function createOrderFromPayload(body, paymentOverride = {}) {
     broadcast('delivery-new-order', { order });
   }
   sendOrderBillEmail(order).catch(() => {});
+  if ((db.waSettings?.autoSendBills !== false) && waGateway.status === 'ready' && isValidIndianPhone(order.customerPhone)) {
+    const itemLines = items.map((i) => `• ${i.qty}x ${i.name} — ₹${i.price * i.qty}`).join('\n');
+    const waBill = `🍲 *${db.settings.restaurantName} — Official Bill*\nOrder *#${order.id}* (${order.orderType.toUpperCase()}${order.tableId ? ` • Table ${order.tableId}` : ''})\n\n${itemLines}\n\n💰 *Total:* ₹${order.total}${order.discount ? ` (Saved ₹${order.discount})` : ''}\n💳 Mode: ${(order.paymentMethod || 'cash').toUpperCase()}\n\n🙏 Dhanyawad *${order.customerName}*! Live order status dekhein:\nhttps://chatkara-28df.onrender.com`;
+    waGateway.sendText(order.customerPhone, waBill, { type: 'bill', toName: order.customerName }).catch(() => {});
+  }
   return order;
 }
 
@@ -1707,6 +1846,77 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { customer: { ...existing, ...getCustomerCancelStats(email) } });
     }
 
+    // WhatsApp OTP Auth (OpenWA / Baileys 6-Digit Login)
+    if (pathname === '/api/auth/send-wa-otp' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawPhone = String(body.phone || '').trim();
+      const emailInput = String(body.email || '').trim().toLowerCase();
+      if (!isValidIndianPhone(rawPhone)) {
+        return sendJson(res, 400, { error: 'Galat Mobile Number! Sahi 10-digit Indian WhatsApp number (6-9 se shuru) dalein.' });
+      }
+      const normPhone = waGateway.normalizePhone(rawPhone);
+      const cleanTen = normPhone.slice(-10);
+      const name = String(body.name || 'Guest').trim();
+      if (waGateway.status !== 'ready') {
+        return sendJson(res, 503, { error: 'WhatsApp Gateway abhi connected nahi hai. Admin Panel -> OpenWA WA se scan karein ya Gmail OTP use karein.', needsSetup: true });
+      }
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      const waText = `🍲 *${db.settings.restaurantName} Login OTP*\n\nNamaste *${name}*,\nAapka 6-Digit WhatsApp Login OTP hai:\n\n👉 *${otp}*\n\nYeh code 10 minute ke liye valid hai.`;
+      const sentRes = await waGateway.sendText(normPhone, waText, { type: 'otp', toName: name });
+      if (!sentRes.ok) {
+        return sendJson(res, 500, { error: 'WhatsApp par OTP send nahi ho paya: ' + (sentRes.error || 'Error') });
+      }
+      pendingOtps.set(`wa:${cleanTen}`, { otp, name, phone: cleanTen, email: emailInput, expiresAt: Date.now() + 600000, attempts: 0 });
+      return sendJson(res, 200, { ok: true, phone: cleanTen, message: `📲 6-digit OTP WhatsApp (+91 ${cleanTen}) par bhej diya gaya hai!` });
+    }
+
+    if (pathname === '/api/auth/verify-wa-otp' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawPhone = String(body.phone || '').trim();
+      const otp = String(body.otp || '').trim();
+      const cleanTen = waGateway.normalizePhone(rawPhone).slice(-10);
+      const key = `wa:${cleanTen}`;
+      const rec = pendingOtps.get(key);
+      if (!rec || Date.now() > rec.expiresAt) {
+        pendingOtps.delete(key);
+        return sendJson(res, 400, { error: 'WhatsApp OTP expire ho gaya ya request nahi hua. Naya OTP bhejein.' });
+      }
+      rec.attempts += 1;
+      if (rec.attempts > 5) {
+        pendingOtps.delete(key);
+        return sendJson(res, 429, { error: 'Too many wrong OTP attempts. Naya OTP bhejein.' });
+      }
+      if (rec.otp !== otp) {
+        return sendJson(res, 401, { error: 'Galat 6-digit WhatsApp OTP!' });
+      }
+      pendingOtps.delete(key);
+
+      let email = (rec.email && /^[^\s@]+@(gmail|googlemail)\.com$/i.test(rec.email)) ? rec.email : '';
+      if (!email) {
+        const matched = Object.values(db.customers || {}).find((c) => String(c.phone || '').replace(/\D/g, '').endsWith(cleanTen));
+        email = matched ? matched.email : `wa.${cleanTen}@whatsapp.chatkaro`;
+      }
+      const existing = db.customers[email] || {
+        email,
+        name: rec.name || `Guest ${cleanTen.slice(-4)}`,
+        phone: cleanTen,
+        bio: 'Foodie at Chatkaro Food Hub',
+        favoriteDish: 'Mix Veg',
+        avatarColor: '#16a34a',
+        ordersCount: 0,
+        totalSpent: 0,
+        bestGameScore: 0,
+        tableId: null
+      };
+      if (rec.name) existing.name = rec.name;
+      existing.phone = cleanTen;
+      existing.authProvider = 'whatsapp-otp';
+      existing.whatsappVerified = true;
+      db.customers[email] = existing;
+      recalculateTopAndBroadcast();
+      return sendJson(res, 200, { customer: { ...existing, ...getCustomerCancelStats(email) } });
+    }
+
     // Customer Auth & Profile (Real Google OAuth ID Token or Verified Gmail)
     if (pathname === '/api/auth/login' && req.method === 'POST') {
       const body = await readJsonBody(req);
@@ -1851,6 +2061,76 @@ const server = http.createServer(async (req, res) => {
       staffTokens.add(staffToken);
       recalculateTopAndBroadcast();
       const payouts = (db.salaryPayouts || []).filter((s) => s.staffEmail === email);
+      return sendJson(res, 200, { ok: true, staffToken, staffProfile: existing, salaryPayouts: payouts, state: getPublicSnapshot() });
+    }
+
+    if (pathname === '/api/staff/send-wa-otp' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawPhone = String(body.phone || '').trim();
+      const role = body.role === 'driver' ? 'driver' : 'waiter';
+      const name = String(body.name || 'Staff').trim();
+      const emailInput = String(body.email || '').trim().toLowerCase();
+      if (!isValidIndianPhone(rawPhone)) {
+        return sendJson(res, 400, { error: 'Galat Mobile Number! Sahi 10-digit Indian WhatsApp number dalein.' });
+      }
+      if (waGateway.status !== 'ready') {
+        return sendJson(res, 503, { error: 'WhatsApp Gateway connected nahi hai. Admin Panel -> OpenWA WA se QR scan karein.', needsSetup: true });
+      }
+      const normPhone = waGateway.normalizePhone(rawPhone);
+      const cleanTen = normPhone.slice(-10);
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      const waText = `${role === 'driver' ? '🛵 *Delivery Partner*' : '🛎️ *Waiter Pro*'} Login OTP\n\nNamaste *${name}*,\nChatkaro Staff App OTP:\n\n👉 *${otp}*\n\nValid 10 min • Chatkaro Food Hub`;
+      const sentRes = await waGateway.sendText(normPhone, waText, { type: 'otp', toName: name });
+      if (!sentRes.ok) {
+        return sendJson(res, 500, { error: 'WhatsApp OTP send fail: ' + (sentRes.error || 'Error') });
+      }
+      pendingOtps.set(`staffwa:${role}:${cleanTen}`, { otp, name, role, phone: cleanTen, email: emailInput, expiresAt: Date.now() + 600000, attempts: 0 });
+      return sendJson(res, 200, { ok: true, phone: cleanTen, message: `📲 6-digit OTP WhatsApp (+91 ${cleanTen}) par bhej diya!` });
+    }
+
+    if (pathname === '/api/staff/verify-wa-otp' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawPhone = String(body.phone || '').trim();
+      const otp = String(body.otp || '').trim();
+      const role = body.role === 'driver' ? 'driver' : 'waiter';
+      const cleanTen = waGateway.normalizePhone(rawPhone).slice(-10);
+      const key = `staffwa:${role}:${cleanTen}`;
+      const rec = pendingOtps.get(key);
+      if (!rec || Date.now() > rec.expiresAt) {
+        pendingOtps.delete(key);
+        return sendJson(res, 400, { error: 'WhatsApp OTP expired or not requested.' });
+      }
+      rec.attempts += 1;
+      if (rec.attempts > 5) { pendingOtps.delete(key); return sendJson(res, 429, { error: 'Too many wrong attempts.' }); }
+      if (rec.otp !== otp) return sendJson(res, 401, { error: 'Incorrect 6-digit WhatsApp OTP!' });
+      pendingOtps.delete(key);
+
+      if (!db.staffProfiles) db.staffProfiles = {};
+      let email = (rec.email && /^[^\s@]+@(gmail|googlemail)\.com$/i.test(rec.email)) ? rec.email : '';
+      if (!email) {
+        const matched = Object.values(db.staffProfiles).find((p) => String(p.phone || '').replace(/\D/g, '').endsWith(cleanTen));
+        email = matched ? matched.email : `wa.${cleanTen}@staff.chatkaro`;
+      }
+      const existing = db.staffProfiles[email] || {
+        email,
+        role,
+        name: rec.name || `Staff ${cleanTen.slice(-4)}`,
+        phone: cleanTen,
+        approvalStatus: role === 'driver' ? 'pending' : 'approved',
+        onDuty: true,
+        joinedAt: Date.now()
+      };
+      existing.role = role;
+      if (rec.name) existing.name = rec.name;
+      existing.phone = cleanTen;
+      if (!existing.approvalStatus) existing.approvalStatus = role === 'driver' ? 'pending' : 'approved';
+      existing.whatsappVerified = true;
+      existing.updatedAt = Date.now();
+      db.staffProfiles[email] = existing;
+      const staffToken = crypto.randomBytes(20).toString('hex');
+      staffTokens.add(staffToken);
+      recalculateTopAndBroadcast();
+      const payouts = (db.salaryPayouts || []).filter((s) => s.staffEmail === email || String(s.staffPhone || '').endsWith(cleanTen));
       return sendJson(res, 200, { ok: true, staffToken, staffProfile: existing, salaryPayouts: payouts, state: getPublicSnapshot() });
     }
 
@@ -2969,6 +3249,14 @@ const server = http.createServer(async (req, res) => {
           text: `Salary Paid: Rs.${amount} (${payout.monthLabel}) by ${payout.paidBy}`
         }).catch(() => {});
       }
+      const staffPhone = (staffEmail && db.staffProfiles?.[staffEmail]?.phone) || body.staffPhone || '';
+      if (staffPhone && waGateway.status === 'ready') {
+        waGateway.sendText(
+          staffPhone,
+          `💰 *Salary Credited: ₹${amount}/-*\nNamaste *${staffName}*,\nAapki *${payout.monthLabel}* salary (${payout.payMode.toUpperCase()}) bhej di gayi hai!${payout.txRef ? `\nRef: ${payout.txRef}` : ''}\nOwner: ${payout.paidBy} • ${db.settings.restaurantName}`,
+          { type: 'salary', toName: staffName }
+        ).catch(() => {});
+      }
       return sendJson(res, 200, { ok: true, payout });
     }
 
@@ -3189,6 +3477,11 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
             dishId: updatedItem.id,
             image: updatedItem.image && updatedItem.image !== '__NONE__' ? updatedItem.image : 'assets/app-icon-192.png'
           });
+          notifyCustomersWhatsapp(
+            `🏷️ *SPECIAL DISCOUNT — ${newDisc}% OFF!*\n\n🍽️ *${updatedItem.name}*\nAb sirf *₹${updatedItem.price}/-* mein!\n\n👉 Abhi order karein:\nhttps://chatkara-28df.onrender.com`,
+            'discount',
+            'autoSendDiscounts'
+          );
         }
       } else {
         const newId = 'dish-' + Date.now();
@@ -3219,6 +3512,11 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
           dishId: created.id,
           image: created.image && created.image !== '__NONE__' ? created.image : 'assets/app-icon-192.png'
         });
+        notifyCustomersWhatsapp(
+          `🆕 *NEW DISH ADDED @ ${db.settings.restaurantName}!*\n\n${created.emoji || '🍲'} *${created.name}* — ₹${created.price}${created.discountPct ? ` (*${created.discountPct}% OFF*)` : ''}\n${created.desc || '100% Pure Vegetarian'}\n\n👉 Order Now:\nhttps://chatkara-28df.onrender.com`,
+          'new-dish',
+          'autoSendNewDish'
+        );
       }
       recalculateTopAndBroadcast();
       return sendJson(res, 200, { menu: db.menu, notice, state: getPublicSnapshot() });
@@ -3237,6 +3535,11 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
           body: `Har 100% Pure Veg dish par ${pct}% OFF shuru ho gaya hai — Abhi Order Karein!`,
           image: 'assets/app-icon-192.png'
         });
+        notifyCustomersWhatsapp(
+          `🔥 *MEGA OFFER @ ${db.settings.restaurantName}!*\n\nFlat *${pct}% OFF* sabhi 100% Pure Veg dishes par shuru ho gaya hai!\n\n👉 Order Now:\nhttps://chatkara-28df.onrender.com`,
+          'discount',
+          'autoSendDiscounts'
+        );
       }
       recalculateTopAndBroadcast();
       return sendJson(res, 200, { ok: true, discountPct: pct, notice, menu: db.menu, state: getPublicSnapshot() });
@@ -3614,6 +3917,7 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
       const body = await readJsonBody(req);
       if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
       const s = body.settings || {};
+      const prevDeal = String(db.settings.dailyDeal || '');
       [
         'restaurantName', 'ownerName', 'staffPin', 'smtpUser', 'openHoursText', 'announcement', 'dailyDeal', 'phone', 'priceRange',
         'instagramHandle', 'instagramReels',
@@ -3643,7 +3947,125 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
       if (s.rating !== undefined) db.settings.rating = Number(s.rating);
       if (s.reviewCount !== undefined) db.settings.reviewCount = Number(s.reviewCount);
       recalculateTopAndBroadcast();
+      if (s.dailyDeal !== undefined && String(s.dailyDeal).trim() && String(s.dailyDeal).trim() !== prevDeal) {
+        notifyCustomersWhatsapp(
+          `🎉 *${db.settings.restaurantName} — Aaj Ka Special Offer!*\n\n${String(s.dailyDeal).trim()}\n\n👉 Order Now:\nhttps://chatkara-28df.onrender.com`,
+          'offer',
+          'autoSendDiscounts'
+        );
+      }
       return sendJson(res, 200, { ok: true, state: getPublicSnapshot() });
+    }
+
+    // ================= OPENWA WHATSAPP GATEWAY & ANALYTICS =================
+    if (pathname === '/api/admin/wa/status' && req.method === 'GET') {
+      if (!requireAdmin(req, {})) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const logs = Array.isArray(db.waLogs) ? db.waLogs : [];
+      const stats = {
+        totalSent: logs.filter((l) => l.status === 'sent').length,
+        totalFailed: logs.filter((l) => l.status === 'failed').length,
+        totalIncoming: logs.filter((l) => l.status === 'received').length,
+        otpSent: logs.filter((l) => l.type === 'otp' && l.status === 'sent').length,
+        aiReplies: logs.filter((l) => l.type === 'ai-reply' && l.status === 'sent').length,
+        discountSent: logs.filter((l) => (l.type === 'discount' || l.type === 'new-dish' || l.type === 'offer') && l.status === 'sent').length,
+        broadcastSent: logs.filter((l) => l.type === 'broadcast' && l.status === 'sent').length,
+        billSent: logs.filter((l) => l.type === 'bill' && l.status === 'sent').length,
+        customerAudienceCount: getAllCustomerPhones().length,
+        staffAudienceCount: getAllStaffPhones().length
+      };
+      return sendJson(res, 200, {
+        ok: true,
+        gateway: waGateway.getPublicState(),
+        waSettings: db.waSettings || {},
+        stats,
+        logs: logs.slice(0, 120)
+      });
+    }
+
+    if (pathname === '/api/admin/wa/connect' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const st = await waGateway.connect({
+        mode: body.mode || db.waSettings?.mode || 'builtin',
+        pairingPhone: body.pairingPhone || '',
+        forceRestart: Boolean(body.forceRestart)
+      });
+      return sendJson(res, 200, { ok: true, gateway: st });
+    }
+
+    if (pathname === '/api/admin/wa/disconnect' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const st = await waGateway.disconnect();
+      return sendJson(res, 200, { ok: true, gateway: st });
+    }
+
+    if (pathname === '/api/admin/wa/settings' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      if (!db.waSettings) db.waSettings = {};
+      const ws = body.waSettings || body;
+      if (ws.mode && ['builtin', 'openwa-http'].includes(ws.mode)) db.waSettings.mode = ws.mode;
+      if (ws.openwaUrl !== undefined) db.waSettings.openwaUrl = String(ws.openwaUrl).trim();
+      if (ws.openwaApiKey !== undefined && String(ws.openwaApiKey).trim() !== '') db.waSettings.openwaApiKey = String(ws.openwaApiKey).trim();
+      if (ws.openwaSessionId !== undefined) db.waSettings.openwaSessionId = String(ws.openwaSessionId || 'chatkaro').trim();
+      ['aiAutoReplyEnabled', 'autoSendDiscounts', 'autoSendNewDish', 'autoSendBills'].forEach((k) => {
+        if (ws[k] !== undefined) db.waSettings[k] = Boolean(ws[k]);
+      });
+      saveDb();
+      return sendJson(res, 200, { ok: true, waSettings: db.waSettings });
+    }
+
+    if (pathname === '/api/admin/wa/send' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const phone = String(body.phone || '').trim();
+      const text = String(body.text || '').trim();
+      if (!phone || !text) return sendJson(res, 400, { error: 'Phone number aur message text required hai.' });
+      const out = await waGateway.sendText(phone, text, { type: 'custom', toName: body.name || phone });
+      return sendJson(res, out.ok ? 200 : 400, out);
+    }
+
+    if (pathname === '/api/admin/wa/broadcast' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      if (waGateway.status !== 'ready') {
+        return sendJson(res, 503, { error: 'WhatsApp connected nahi hai — pehle QR ya Pairing Code se connect karein.' });
+      }
+      const audience = String(body.audience || 'customers');
+      const text = String(body.text || '').trim();
+      if (!text) return sendJson(res, 400, { error: 'Broadcast message text enter karein.' });
+      let recipients = [];
+      if (audience === 'customers') recipients = getAllCustomerPhones();
+      else if (audience === 'staff') recipients = getAllStaffPhones();
+      else if (audience === 'all') recipients = [...getAllCustomerPhones(), ...getAllStaffPhones()];
+      else if (audience === 'custom' && Array.isArray(body.phones)) {
+        recipients = body.phones.map((p) => ({ phone: p, name: p }));
+      }
+      if (!recipients.length) return sendJson(res, 400, { error: 'Is group me abhi koi valid WhatsApp phone number saved nahi hai.' });
+      const qRes = await waGateway.sendBroadcast(recipients, text, 'broadcast', 1500);
+      return sendJson(res, 200, qRes);
+    }
+
+    if (pathname === '/api/openwa/webhook' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const ev = String(body.event || body.type || '');
+      const payload = body.data || body.payload || body;
+      const from = payload.from || payload.chatId || payload.sender || '';
+      const text = String(payload.body || payload.text || '').trim();
+      if (payload.fromMe || !from || !text || (ev && !ev.includes('message'))) {
+        return sendJson(res, 200, { ok: true, ignored: true });
+      }
+      const phone = String(from).split('@')[0];
+      const reply = await handleIncomingWaMessage({
+        fromPhone: phone,
+        senderName: payload.notifyName || payload.pushName || phone,
+        text
+      });
+      if (reply && waGateway.status === 'ready') {
+        await waGateway.sendText(phone, reply, { type: 'ai-reply', toName: payload.notifyName || phone }).catch(() => {});
+      }
+      return sendJson(res, 200, { ok: true, reply });
     }
 
     if (pathname === '/api/admin/daily-ai-ad' && req.method === 'POST') {
@@ -3776,6 +4198,9 @@ server.listen(PORT, () => {
   runAutoCleanup();
   hydrateFromCloudGistOnBoot();
   refreshDailyAiCampaign(false).catch(() => {});
+  if (waGateway.hasSavedSession() || (db.waSettings?.mode === 'openwa-http' && db.waSettings?.openwaUrl)) {
+    waGateway.connect().catch(() => {});
+  }
   setInterval(() => { runAutoCleanup(); }, 6 * 3600 * 1000);
   setInterval(() => {
     refreshDailyAiCampaign(false).then(() => broadcast('state', getPublicSnapshot())).catch(() => {});

@@ -836,20 +836,23 @@
       <div class="modal-head-center">
         <div class="royal-login-crest">👑</div>
         <h2 style="margin:0.25rem 0;">Chatkaro Verified Sign In</h2>
-        <p class="muted small">Sirf asli <strong>Google Sign-In</strong> ya <strong>6-Digit Gmail OTP</strong> se verify karke login karein — Royal Bill aapke verified Gmail &amp; WhatsApp par jayega.</p>
+        <p class="muted small">Sirf verified <strong>Google Sign-In</strong>, <strong>6-Digit Gmail OTP</strong> ya <strong>WhatsApp OTP</strong> se login karein — Bill aapke verified Gmail &amp; WhatsApp par jayega.</p>
       </div>
       <div id="realGoogleBtnWrap" class="hidden" style="display:flex;justify-content:center;margin:0.9rem 0;"></div>
-      <div id="googleClientDivider" class="hidden" style="text-align:center;margin:0.4rem 0 0.75rem;"><small class="muted">— OR VERIFY VIA 6-DIGIT GMAIL OTP —</small></div>
+      <div id="googleClientDivider" class="hidden" style="text-align:center;margin:0.4rem 0 0.75rem;"><small class="muted">— OR VERIFY VIA GMAIL / WHATSAPP OTP —</small></div>
       <form id="googleQuickForm" class="stack-form">
         <label>Full Name *</label>
         <input type="text" id="gNameInput" placeholder="e.g. Rahul Patel" required />
-        <label>Verified Gmail Address (@gmail.com) *</label>
-        <input type="email" id="gEmailInput" placeholder="yourname@gmail.com" pattern="^[^\s@]+@(gmail|googlemail)\.com$" title="Valid @gmail.com address required" required />
+        <label>Verified Gmail Address (@gmail.com)</label>
+        <input type="email" id="gEmailInput" placeholder="yourname@gmail.com (Gmail OTP ke liye)" pattern="^[^\s@]+@(gmail|googlemail)\.com$" title="Valid @gmail.com address required" />
         <label>Indian Mobile / WhatsApp (10 digits) *</label>
         <input type="tel" id="gPhoneInput" placeholder="e.g. 9876543210 (6-9 se shuru)" pattern="^[6-9][0-9]{9}$" title="10-digit Indian mobile number required" required />
-        <button type="button" class="btn btn-primary btn-lg glow-btn" id="sendGmailOtpBtn" style="width:100%;">📩 Send 6-Digit Verification OTP to Gmail</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;">
+          <button type="button" class="btn btn-primary glow-btn" id="sendGmailOtpBtn" style="width:100%;">📩 Gmail OTP</button>
+          <button type="button" class="btn glow-btn" id="sendWaOtpBtn" style="width:100%;background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;border:none;">📲 WhatsApp OTP</button>
+        </div>
         <div id="otpVerifyBox" class="hidden" style="margin-top:0.55rem;padding:0.85rem;border:1.5px solid #fbbf24;background:rgba(251,191,36,0.08);border-radius:14px;">
-          <label style="color:#fbbf24;font-weight:800;">Enter 6-Digit OTP from your Gmail *</label>
+          <label id="otpVerifyLabel" style="color:#fbbf24;font-weight:800;">Enter 6-Digit OTP *</label>
           <div class="promo-row" style="margin-top:0.35rem;">
             <input type="text" id="gOtpInput" placeholder="6-digit OTP" maxlength="6" inputmode="numeric" />
             <button type="button" class="btn btn-primary" id="verifyGmailOtpBtn">Verify &amp; Sign In ✓</button>
@@ -989,6 +992,10 @@
               <span class="acru-nav-ico">🏆</span>
               <span class="acru-nav-lbl">Staff &amp; Ranks</span>
             </button>
+            <button type="button" class="acru-nav-item" data-atab="whatsapp">
+              <span class="acru-nav-ico">📲</span>
+              <span class="acru-nav-lbl">OpenWA WA</span>
+            </button>
             <button type="button" class="acru-nav-item" data-atab="colors">
               <span class="acru-nav-ico">⚙️</span>
               <span class="acru-nav-lbl">Gateways &amp; Theme</span>
@@ -1039,6 +1046,7 @@
             <div id="adminTabChat" class="admin-tab-pane hidden"></div>
             <div id="adminTabApps" class="admin-tab-pane hidden"></div>
             <div id="adminTabStaff" class="admin-tab-pane hidden"></div>
+            <div id="adminTabWhatsapp" class="admin-tab-pane hidden"></div>
             <div id="adminTabColors" class="admin-tab-pane hidden"></div>
           </div>
         </div>

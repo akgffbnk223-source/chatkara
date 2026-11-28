@@ -1,0 +1,390 @@
+const fs = require('fs');
+const path = require('path');
+
+class OpenWaGateway {
+  constructor(options = {}) {
+    this.authDir = options.authDir || path.join(__dirname, 'wa-session', 'default');
+    this.getSettings = options.getSettings || (() => ({}));
+    this.onLog = options.onLog || (() => {});
+    this.onStatusChange = options.onStatusChange || (() => {});
+    this.onIncomingMessage = options.onIncomingMessage || (async () => null);
+
+    this.status = 'disconnected'; // disconnected | connecting | qr_ready | ready
+    this.qrDataUrl = '';
+    this.pairingCode = '';
+    this.lastError = '';
+    this.connectedPhone = '';
+    this.connectedName = '';
+    this.sock = null;
+    this.reconnectTimer = null;
+    this.broadcastRunning = false;
+    this.broadcastProgress = { sent: 0, failed: 0, total: 0, active: false };
+    this._handledMsgIds = new Set();
+  }
+
+  normalizePhone(raw) {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.length === 10 && /^[6-9]/.test(digits)) return '91' + digits;
+    if (digits.length === 12 && digits.startsWith('91')) return digits;
+    if (digits.length >= 10 && digits.length <= 15) return digits;
+    return '';
+  }
+
+  toWaJid(raw) {
+    const str = String(raw || '').trim();
+    if (str.includes('@')) {
+      return str.replace(/@c\.us$/, '@s.whatsapp.net');
+    }
+    const norm = this.normalizePhone(str);
+    return norm ? `${norm}@s.whatsapp.net` : '';
+  }
+
+  toOpenWaChatId(raw) {
+    const str = String(raw || '').trim();
+    if (str.includes('@')) return str.replace(/@s\.whatsapp\.net$/, '@c.us');
+    const norm = this.normalizePhone(str);
+    return norm ? `${norm}@c.us` : '';
+  }
+
+  getPublicState() {
+    const s = this.getSettings() || {};
+    return {
+      status: this.status,
+      mode: s.mode || 'builtin',
+      qrDataUrl: this.status === 'qr_ready' ? this.qrDataUrl : '',
+      pairingCode: this.pairingCode || '',
+      lastError: this.lastError || '',
+      connectedPhone: this.connectedPhone || '',
+      connectedName: this.connectedName || '',
+      broadcastProgress: this.broadcastProgress
+    };
+  }
+
+  _setStatus(next) {
+    this.status = next;
+    this.onStatusChange(this.getPublicState());
+  }
+
+  hasSavedSession() {
+    try {
+      return fs.existsSync(path.join(this.authDir, 'creds.json'));
+    } catch {
+      return false;
+    }
+  }
+
+  async openWaRequest(method, apiPath, body = null) {
+    const s = this.getSettings() || {};
+    const base = String(s.openwaUrl || '').replace(/\/+$/, '');
+    if (!base) throw new Error('OpenWA Server URL set karein (e.g. http://127.0.0.1:2785)');
+    const url = `${base}/api${apiPath.startsWith('/') ? apiPath : '/' + apiPath}`;
+    const headers = { 'Content-Type': 'application/json' };
+    if (s.openwaApiKey) headers['X-API-Key'] = s.openwaApiKey;
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const resp = await fetch(url, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal
+      });
+      const text = await resp.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+      if (!resp.ok) {
+        throw new Error(data.message || data.error || `OpenWA HTTP ${resp.status}`);
+      }
+      return data;
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  async connect(opts = {}) {
+    const s = this.getSettings() || {};
+    const mode = opts.mode || s.mode || 'builtin';
+    this.lastError = '';
+    this.pairingCode = '';
+
+    if (mode === 'openwa-http') {
+      this._setStatus('connecting');
+      const sid = String(opts.openwaSessionId || s.openwaSessionId || 'chatkaro').trim();
+      try {
+        try {
+          await this.openWaRequest('POST', '/sessions', { name: sid, engine: 'baileys' });
+        } catch {}
+        await this.openWaRequest('POST', `/sessions/${encodeURIComponent(sid)}/start`, {});
+        const info = await this.openWaRequest('GET', `/sessions/${encodeURIComponent(sid)}`).catch(() => ({}));
+        if (info.status === 'ready' || info.status === 'connected') {
+          this.connectedPhone = info.phone || info.me?.phone || sid;
+          this.connectedName = info.pushName || 'OpenWA Connected';
+          this.qrDataUrl = '';
+          this._setStatus('ready');
+          return this.getPublicState();
+        }
+        if (opts.pairingPhone) {
+          const pNorm = this.normalizePhone(opts.pairingPhone);
+          const pr = await this.openWaRequest('POST', `/sessions/${encodeURIComponent(sid)}/request-pairing-code`, { phoneNumber: pNorm });
+          this.pairingCode = pr.code || pr.pairingCode || '';
+          this._setStatus('qr_ready');
+          return this.getPublicState();
+        }
+        const qrRes = await this.openWaRequest('GET', `/sessions/${encodeURIComponent(sid)}/qr`).catch(() => ({}));
+        if (qrRes.qr || qrRes.qrCode || qrRes.dataUrl) {
+          const rawQr = qrRes.dataUrl || qrRes.qrCode || qrRes.qr;
+          if (String(rawQr).startsWith('data:image')) this.qrDataUrl = rawQr;
+          else {
+            const QRCode = (await import('qrcode')).default;
+            this.qrDataUrl = await QRCode.toDataURL(String(rawQr), { width: 260, margin: 1 });
+          }
+          this._setStatus('qr_ready');
+        }
+        return this.getPublicState();
+      } catch (err) {
+        this.lastError = err.message;
+        this._setStatus('disconnected');
+        throw err;
+      }
+    }
+
+    // Mode: Built-In OpenWA Baileys Engine (Runs directly inside Chatkaro on PC & Render!)
+    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    if (this.sock && (this.status === 'ready' || this.status === 'connecting') && !opts.forceRestart) {
+      return this.getPublicState();
+    }
+    try {
+      if (this.sock) {
+        try { this.sock.end(undefined); } catch {}
+        this.sock = null;
+      }
+      this._setStatus('connecting');
+      fs.mkdirSync(this.authDir, { recursive: true });
+
+      const baileys = await import('@whiskeysockets/baileys');
+      const QRCode = (await import('qrcode')).default;
+      const makeWASocket = baileys.makeWASocket || baileys.default;
+      const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = baileys;
+
+      const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+      let version;
+      try {
+        const v = await fetchLatestBaileysVersion();
+        version = v.version;
+      } catch {}
+
+      const silentLogger = {
+        level: 'silent',
+        trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {},
+        child() { return silentLogger; }
+      };
+
+      const sock = makeWASocket({
+        ...(version ? { version } : {}),
+        auth: state,
+        logger: silentLogger,
+        browser: Browsers.ubuntu('Chatkaro OpenWA'),
+        printQRInTerminal: false,
+        syncFullHistory: false,
+        markOnlineOnConnect: true
+      });
+      this.sock = sock;
+
+      sock.ev.on('creds.update', saveCreds);
+
+      sock.ev.on('connection.update', async (update) => {
+        const { connection, lastDisconnect, qr } = update;
+        if (qr) {
+          try {
+            this.qrDataUrl = await QRCode.toDataURL(qr, { width: 260, margin: 1 });
+            this._setStatus('qr_ready');
+          } catch {}
+        }
+        if (connection === 'open') {
+          this.qrDataUrl = '';
+          this.pairingCode = '';
+          this.lastError = '';
+          const rawId = sock.user?.id || '';
+          this.connectedPhone = rawId.split(':')[0].split('@')[0];
+          this.connectedName = sock.user?.name || 'Chatkaro WhatsApp';
+          this._setStatus('ready');
+        }
+        if (connection === 'close') {
+          const code = lastDisconnect?.error?.output?.statusCode;
+          const loggedOut = code === DisconnectReason.loggedOut || code === 401;
+          this.sock = null;
+          if (loggedOut) {
+            this.qrDataUrl = '';
+            this.pairingCode = '';
+            this.connectedPhone = '';
+            this.lastError = 'WhatsApp logged out. Dobara QR scan karein.';
+            try { fs.rmSync(this.authDir, { recursive: true, force: true }); } catch {}
+            this._setStatus('disconnected');
+          } else {
+            this.lastError = lastDisconnect?.error?.message || 'Reconnecting...';
+            this._setStatus('connecting');
+            if (!this.reconnectTimer) {
+              this.reconnectTimer = setTimeout(() => {
+                this.reconnectTimer = null;
+                this.connect({ mode: 'builtin', forceRestart: true }).catch(() => {});
+              }, 3500);
+            }
+          }
+        }
+      });
+
+      sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (type !== 'notify' || !Array.isArray(messages)) return;
+        for (const msg of messages) {
+          try {
+            const key = msg?.key;
+            if (!key || key.fromMe) continue;
+            const jid = key.remoteJid || '';
+            if (!jid || jid.endsWith('@g.us') || jid.endsWith('@newsletter') || jid === 'status@broadcast') continue;
+            if (this._handledMsgIds.has(key.id)) continue;
+            this._handledMsgIds.add(key.id);
+            if (this._handledMsgIds.size > 500) {
+              const first = this._handledMsgIds.values().next().value;
+              this._handledMsgIds.delete(first);
+            }
+            const m = msg.message || {};
+            const text = (
+              m.conversation ||
+              m.extendedTextMessage?.text ||
+              m.imageMessage?.caption ||
+              m.videoMessage?.caption ||
+              ''
+            ).trim();
+            if (!text) continue;
+            const fromPhone = jid.split('@')[0].split(':')[0];
+            const replyText = await this.onIncomingMessage({
+              fromPhone,
+              fromJid: jid,
+              senderName: msg.pushName || fromPhone,
+              text
+            });
+            if (replyText) {
+              try { await sock.sendPresenceUpdate('composing', jid); } catch {}
+              await new Promise((r) => setTimeout(r, 750));
+              await this.sendText(jid, replyText, { type: 'ai-reply', toName: msg.pushName || fromPhone });
+            }
+          } catch {}
+        }
+      });
+
+      if (opts.pairingPhone) {
+        const cleanPair = this.normalizePhone(opts.pairingPhone);
+        if (cleanPair && typeof sock.requestPairingCode === 'function' && !state.creds?.registered) {
+          setTimeout(async () => {
+            try {
+              const code = await sock.requestPairingCode(cleanPair);
+              this.pairingCode = code;
+              this._setStatus('qr_ready');
+            } catch (err) {
+              this.lastError = 'Pairing code error: ' + err.message;
+              this._setStatus('qr_ready');
+            }
+          }, 1800);
+        }
+      }
+
+      return this.getPublicState();
+    } catch (err) {
+      this.lastError = err.message;
+      this._setStatus('disconnected');
+      throw err;
+    }
+  }
+
+  async disconnect() {
+    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    const s = this.getSettings() || {};
+    if (s.mode === 'openwa-http' && s.openwaUrl) {
+      const sid = s.openwaSessionId || 'chatkaro';
+      await this.openWaRequest('POST', `/sessions/${encodeURIComponent(sid)}/logout`, {}).catch(() => {});
+    }
+    if (this.sock) {
+      try { await this.sock.logout(); } catch {}
+      try { this.sock.end(undefined); } catch {}
+      this.sock = null;
+    }
+    try { fs.rmSync(this.authDir, { recursive: true, force: true }); } catch {}
+    this.qrDataUrl = '';
+    this.pairingCode = '';
+    this.connectedPhone = '';
+    this.connectedName = '';
+    this._setStatus('disconnected');
+    return this.getPublicState();
+  }
+
+  async sendText(phoneOrJid, text, meta = {}) {
+    const s = this.getSettings() || {};
+    const mode = s.mode || 'builtin';
+    const cleanText = String(text || '').trim();
+    const normPhone = this.normalizePhone(phoneOrJid) || String(phoneOrJid || '').split('@')[0];
+    const logBase = {
+      id: 'wa-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100),
+      toPhone: normPhone,
+      toName: String(meta.toName || normPhone || 'Guest').trim(),
+      type: String(meta.type || 'custom').trim(),
+      textPreview: cleanText.slice(0, 220),
+      at: Date.now()
+    };
+
+    try {
+      if (!cleanText) throw new Error('Message text empty');
+      if (mode === 'openwa-http') {
+        const sid = s.openwaSessionId || 'chatkaro';
+        const chatId = this.toOpenWaChatId(phoneOrJid);
+        if (!chatId) throw new Error('Invalid recipient phone');
+        await this.openWaRequest('POST', `/sessions/${encodeURIComponent(sid)}/messages/send-text`, { chatId, text: cleanText });
+      } else {
+        if (!this.sock || this.status !== 'ready') {
+          throw new Error('WhatsApp connected nahi hai (Admin -> OpenWA WA me QR scan karein).');
+        }
+        const jid = this.toWaJid(phoneOrJid);
+        if (!jid) throw new Error('Invalid recipient phone');
+        await this.sock.sendMessage(jid, { text: cleanText });
+      }
+      const entry = { ...logBase, status: 'sent', error: '' };
+      this.onLog(entry);
+      return { ok: true, entry };
+    } catch (err) {
+      const entry = { ...logBase, status: 'failed', error: err.message };
+      this.onLog(entry);
+      return { ok: false, error: err.message, entry };
+    }
+  }
+
+  async sendBroadcast(recipients = [], text, type = 'broadcast', delayMs = 1500) {
+    const unique = [];
+    const seen = new Set();
+    for (const r of recipients) {
+      const p = this.normalizePhone(typeof r === 'string' ? r : r.phone);
+      if (!p || seen.has(p)) continue;
+      seen.add(p);
+      unique.push({ phone: p, name: (typeof r === 'object' && r.name) || p });
+    }
+    this.broadcastProgress = { sent: 0, failed: 0, total: unique.length, active: true };
+    this.onStatusChange(this.getPublicState());
+
+    (async () => {
+      for (let i = 0; i < unique.length; i++) {
+        const u = unique[i];
+        const res = await this.sendText(u.phone, text, { type, toName: u.name });
+        if (res.ok) this.broadcastProgress.sent++;
+        else this.broadcastProgress.failed++;
+        if (i < unique.length - 1) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+      this.broadcastProgress.active = false;
+      this.onStatusChange(this.getPublicState());
+    })();
+
+    return { ok: true, queued: unique.length };
+  }
+}
+
+module.exports = { OpenWaGateway };

@@ -81,17 +81,22 @@
     <div class="lock-card" id="lockCard">
       <div class="login-crest">👑</div>
       <h2 style="margin:4px 0;">Waiter Pro Sign In</h2>
-      <p style="color:#94a3b8;font-size:0.84rem;margin:0 0 12px;">Sirf verified <strong>Google Sign-In</strong> ya <strong>6-Digit Gmail OTP</strong> se login karein — fake login band hai.</p>
+      <p style="color:#94a3b8;font-size:0.84rem;margin:0 0 12px;">Sirf verified <strong>Google Sign-In</strong>, <strong>Gmail OTP</strong> ya <strong>WhatsApp OTP</strong> se login karein — fake login band hai.</p>
       <div id="wGoogleBtnWrap" class="hidden" style="display:flex;justify-content:center;margin:10px 0;"></div>
-      <div id="wGoogleDiv" class="hidden" style="font-size:0.74rem;color:#64748b;margin-bottom:8px;">— OR VERIFY VIA 6-DIGIT GMAIL OTP —</div>
+      <div id="wGoogleDiv" class="hidden" style="font-size:0.74rem;color:#64748b;margin-bottom:8px;">— OR VERIFY VIA GMAIL / WHATSAPP OTP —</div>
       <form id="loginForm">
         <label class="flbl">Your Full Name *</label>
         <input type="text" id="gNameInput" placeholder="e.g. Suresh Parmar" required />
-        <label class="flbl">Verified Gmail Address (@gmail.com) *</label>
-        <input type="email" id="gEmailInput" placeholder="yourname@gmail.com" pattern="^[^\s@]+@(gmail|googlemail)\.com$" required />
-        <button type="submit" class="btn btn-red" id="sendOtpBtn" style="width:100%;justify-content:center;margin-top:8px;">📩 Send 6-Digit OTP to Gmail</button>
+        <label class="flbl">Verified Gmail Address (@gmail.com)</label>
+        <input type="email" id="gEmailInput" placeholder="yourname@gmail.com (Gmail OTP ke liye)" pattern="^[^\s@]+@(gmail|googlemail)\.com$" />
+        <label class="flbl">Indian Mobile / WhatsApp (10 digits)</label>
+        <input type="tel" id="gPhoneInput" placeholder="e.g. 9876543210 (WhatsApp OTP ke liye)" pattern="^[6-9][0-9]{9}$" />
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+          <button type="button" class="btn btn-red" id="sendOtpBtn" style="width:100%;justify-content:center;">📩 Gmail OTP</button>
+          <button type="button" class="btn btn-green" id="sendWaOtpBtn" style="width:100%;justify-content:center;">📲 WhatsApp OTP</button>
+        </div>
         <div id="otpBox" class="hidden" style="margin-top:10px;padding:12px;border:1.5px solid #fbbf24;background:rgba(251,191,36,0.08);border-radius:14px;">
-          <label class="flbl" style="margin-top:0;color:#fbbf24;">Enter 6-Digit OTP sent to Gmail *</label>
+          <label class="flbl" id="otpBoxLabel" style="margin-top:0;color:#fbbf24;">Enter 6-Digit OTP *</label>
           <input type="text" id="gOtpInput" placeholder="6-Digit OTP" maxlength="6" inputmode="numeric" />
           <button type="button" class="btn btn-green" id="verifyOtpBtn" style="width:100%;justify-content:center;margin-top:4px;">Verify OTP &amp; Enter Waiter App ✓</button>
         </div>
@@ -713,28 +718,65 @@
         });
       }
 
-      $('loginForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
+      let otpChannel = 'gmail';
+
+      $('sendOtpBtn').addEventListener('click', async () => {
         const email = $('gEmailInput').value.trim().toLowerCase();
         const name = $('gNameInput').value.trim();
-        if (!email) return ($('errMsg').textContent = 'Enter @gmail.com address.');
-        $('sendOtpBtn').disabled = true; $('sendOtpBtn').textContent = 'Sending OTP...';
+        if (!email || !/^[^\s@]+@(gmail|googlemail)\.com$/i.test(email)) return ($('errMsg').textContent = 'Valid @gmail.com address dalein.');
+        $('sendOtpBtn').disabled = true; $('sendOtpBtn').textContent = 'Sending...';
         try {
           const r = await fetch('/api/staff/send-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, role: 'waiter' }) });
           const d = await r.json();
           if (!r.ok) { $('errMsg').textContent = d.error || 'OTP failed'; return; }
+          otpChannel = 'gmail';
+          $('otpBoxLabel').textContent = 'Enter 6-Digit OTP sent to Gmail *';
           $('errMsg').textContent = '';
           $('otpBox').classList.remove('hidden');
           $('gOtpInput').focus();
         } finally {
-          $('sendOtpBtn').disabled = false; $('sendOtpBtn').textContent = '📩 Resend 6-Digit Gmail OTP';
+          $('sendOtpBtn').disabled = false; $('sendOtpBtn').textContent = '📩 Gmail OTP';
         }
       });
 
+      $('sendWaOtpBtn').addEventListener('click', async () => {
+        const phone = $('gPhoneInput').value.trim();
+        const email = $('gEmailInput').value.trim().toLowerCase();
+        const name = $('gNameInput').value.trim();
+        if (!name) return ($('errMsg').textContent = 'Enter your full name.');
+        if (!/^[6-9]\d{9}$/.test(phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''))) {
+          return ($('errMsg').textContent = 'Sahi 10-digit Indian WhatsApp number dalein.');
+        }
+        $('sendWaOtpBtn').disabled = true; $('sendWaOtpBtn').textContent = 'Sending...';
+        try {
+          const r = await fetch('/api/staff/send-wa-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, email, name, role: 'waiter' }) });
+          const d = await r.json();
+          if (!r.ok) { $('errMsg').textContent = d.error || 'WA OTP failed'; return; }
+          otpChannel = 'whatsapp';
+          $('otpBoxLabel').textContent = 'Enter 6-Digit OTP received on WhatsApp *';
+          $('errMsg').textContent = '';
+          $('otpBox').classList.remove('hidden');
+          $('gOtpInput').focus();
+        } finally {
+          $('sendWaOtpBtn').disabled = false; $('sendWaOtpBtn').textContent = '📲 WhatsApp OTP';
+        }
+      });
+
+      $('loginForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!$('otpBox').classList.contains('hidden') && $('gOtpInput').value.trim()) $('verifyOtpBtn').click();
+        else if ($('gEmailInput').value.trim()) $('sendOtpBtn').click();
+        else $('sendWaOtpBtn').click();
+      });
+
       $('verifyOtpBtn').addEventListener('click', async () => {
-        const r = await fetch('/api/staff/verify-otp', {
+        const url = otpChannel === 'whatsapp' ? '/api/staff/verify-wa-otp' : '/api/staff/verify-otp';
+        const payload = otpChannel === 'whatsapp'
+          ? { phone: $('gPhoneInput').value.trim(), otp: $('gOtpInput').value.trim(), role: 'waiter' }
+          : { email: $('gEmailInput').value.trim(), otp: $('gOtpInput').value.trim(), role: 'waiter' };
+        const r = await fetch(url, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: $('gEmailInput').value.trim(), otp: $('gOtpInput').value.trim(), role: 'waiter' })
+          body: JSON.stringify(payload)
         });
         const d = await r.json();
         if (!r.ok) return ($('errMsg').textContent = d.error || 'OTP invalid');
