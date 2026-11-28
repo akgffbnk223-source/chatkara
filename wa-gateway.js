@@ -6,6 +6,7 @@ class OpenWaGateway {
     this.authDir = options.authDir || path.join(__dirname, 'wa-session', 'default');
     this.getSettings = options.getSettings || (() => ({}));
     this.onLog = options.onLog || (() => {});
+    this.onLogAck = options.onLogAck || (() => {});
     this.onStatusChange = options.onStatusChange || (() => {});
     this.onIncomingMessage = options.onIncomingMessage || (async () => null);
     this.onSessionUpdate = options.onSessionUpdate || (() => {});
@@ -24,6 +25,8 @@ class OpenWaGateway {
     this.broadcastRunning = false;
     this.broadcastProgress = { sent: 0, failed: 0, total: 0, active: false };
     this._handledMsgIds = new Set();
+    this._sentMessages = new Map();
+    this.lastWaDebugLog = '';
   }
 
   exportSessionSnapshot() {
@@ -108,6 +111,7 @@ class OpenWaGateway {
       lastError: this.lastError || '',
       connectedPhone: this.connectedPhone || '',
       connectedName: this.connectedName || '',
+      lastWaDebugLog: this.lastWaDebugLog || '',
       broadcastProgress: this.broadcastProgress
     };
   }
@@ -218,6 +222,8 @@ class OpenWaGateway {
             oldSock.ev.removeAllListeners('connection.update');
             oldSock.ev.removeAllListeners('creds.update');
             oldSock.ev.removeAllListeners('messages.upsert');
+            oldSock.ev.removeAllListeners('messages.update');
+            oldSock.ev.removeAllListeners('message-receipt.update');
           } catch {}
           try { oldSock.end(undefined); } catch {}
         }
@@ -241,9 +247,18 @@ class OpenWaGateway {
           version = v.version;
         } catch {}
 
+        const recordDebug = (lvl, args) => {
+          try {
+            const msg = args.map((a) => (typeof a === 'string' ? a : a?.message || JSON.stringify(a))).join(' ').slice(0, 180);
+            if (msg) this.lastWaDebugLog = `[${lvl}] ${msg}`;
+          } catch {}
+        };
         const silentLogger = {
-          level: 'silent',
-          trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {},
+          level: 'warn',
+          trace() {}, debug() {}, info() {},
+          warn(...a) { recordDebug('warn', a); },
+          error(...a) { recordDebug('error', a); },
+          fatal(...a) { recordDebug('fatal', a); },
           child() { return silentLogger; }
         };
 
@@ -255,21 +270,48 @@ class OpenWaGateway {
           ...(version ? { version } : {}),
           auth: { creds: state.creds, keys: cachedKeys },
           logger: silentLogger,
-          browser: ['Chatkaro Food Hub', 'Chrome', '126.0.0'],
+          browser: ['Ubuntu', 'Chrome', '126.0.0'],
           printQRInTerminal: false,
           syncFullHistory: false,
-          markOnlineOnConnect: false,
-          emitOwnEvents: false,
+          markOnlineOnConnect: true,
+          emitOwnEvents: true,
           connectTimeoutMs: 60000,
           defaultQueryTimeoutMs: 60000,
           keepAliveIntervalMs: 25000,
-          retryRequestDelayMs: 500
+          retryRequestDelayMs: 500,
+          getMessage: async (key) => {
+            const stored = key?.id ? this._sentMessages.get(key.id) : null;
+            return stored?.message || undefined;
+          }
         });
         this.sock = sock;
 
         sock.ev.on('creds.update', async () => {
           try { await saveCreds(); } catch {}
           this._scheduleSessionBackup();
+        });
+
+        sock.ev.on('messages.update', (updates) => {
+          if (this.sock !== sock || !Array.isArray(updates)) return;
+          for (const u of updates) {
+            const id = u?.key?.id;
+            const st = u?.update?.status;
+            if (!id || st === undefined) continue;
+            // Baileys WAMessageStatus: 0=ERROR, 1=PENDING, 2=SERVER_ACK, 3=DELIVERY_ACK, 4=READ, 5=PLAYED
+            const ackStatus = st === 0 ? 'error' : st === 2 ? 'server_ack' : st === 3 ? 'delivered' : st >= 4 ? 'read' : 'pending';
+            this.onLogAck({ messageId: id, ackStatus, statusCode: st });
+          }
+        });
+
+        sock.ev.on('message-receipt.update', (receipts) => {
+          if (this.sock !== sock || !Array.isArray(receipts)) return;
+          for (const r of receipts) {
+            const id = r?.key?.id;
+            if (!id) continue;
+            const t = r?.receipt?.receiptTimestamp ? 'delivered' : r?.receipt?.readTimestamp ? 'read' : '';
+            if (r?.receipt?.readTimestamp) this.onLogAck({ messageId: id, ackStatus: 'read' });
+            else if (t === 'delivered') this.onLogAck({ messageId: id, ackStatus: 'delivered' });
+          }
         });
 
         sock.ev.on('connection.update', async (update) => {
@@ -454,20 +496,38 @@ class OpenWaGateway {
         let jid = this.toWaJid(phoneOrJid);
         if (!jid) throw new Error('Invalid recipient phone');
         if (!jid.includes('@lid') && typeof this.sock.onWhatsApp === 'function') {
-          try {
-            const check = await this.sock.onWhatsApp(normPhone);
-            if (Array.isArray(check) && check[0]?.jid) jid = check[0].jid;
-          } catch {}
+          const check = await this.sock.onWhatsApp('+' + normPhone).catch(() => undefined);
+          if (Array.isArray(check)) {
+            if (check.length === 0 || check[0]?.exists === false) {
+              throw new Error(`Number +${normPhone} WhatsApp par registered nahi hai!`);
+            }
+            if (check[0]?.jid) jid = check[0].jid;
+          }
         }
+        let sentMsg = null;
         try {
-          await this.sock.sendMessage(jid, { text: cleanText });
+          if (typeof this.sock.assertSessions === 'function') {
+            await this.sock.assertSessions([jid], false).catch(() => {});
+          }
+          sentMsg = await this.sock.sendMessage(jid, { text: cleanText });
         } catch (sendErr) {
-          await new Promise((r) => setTimeout(r, 700));
+          await new Promise((r) => setTimeout(r, 800));
           if (!this.sock || this.status !== 'ready') throw sendErr;
-          await this.sock.sendMessage(jid, { text: cleanText });
+          sentMsg = await this.sock.sendMessage(jid, { text: cleanText });
         }
+        if (!sentMsg || !sentMsg.key?.id) {
+          throw new Error('WhatsApp server ne message ID return nahi kiya — dobara try karein.');
+        }
+        this._sentMessages.set(sentMsg.key.id, sentMsg);
+        if (this._sentMessages.size > 500) {
+          const firstKey = this._sentMessages.keys().next().value;
+          this._sentMessages.delete(firstKey);
+        }
+        const entry = { ...logBase, messageId: sentMsg.key.id, ackStatus: 'server_ack', resolvedJid: jid, status: 'sent', error: '' };
+        this.onLog(entry);
+        return { ok: true, entry };
       }
-      const entry = { ...logBase, status: 'sent', error: '' };
+      const entry = { ...logBase, ackStatus: 'server_ack', status: 'sent', error: '' };
       this.onLog(entry);
       return { ok: true, entry };
     } catch (err) {

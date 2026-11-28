@@ -645,6 +645,18 @@ const waGateway = new OpenWaGateway({
   authDir: path.join(ROOT_DIR, 'wa-session', 'default'),
   getSettings: () => db.waSettings || {},
   onLog: appendWaLog,
+  onLogAck: ({ messageId, ackStatus }) => {
+    if (!messageId || !Array.isArray(db.waLogs)) return;
+    const item = db.waLogs.find((l) => l.messageId === messageId);
+    if (!item) return;
+    const rank = { error: 9, pending: 1, server_ack: 2, delivered: 3, read: 4 };
+    if ((rank[ackStatus] || 0) > (rank[item.ackStatus] || 0) || ackStatus === 'error') {
+      item.ackStatus = ackStatus;
+      if (ackStatus === 'error') item.status = 'failed';
+      saveDb();
+      broadcast('wa-log-ack', { id: item.id, messageId, ackStatus, status: item.status });
+    }
+  },
   onStatusChange: (st) => {
     broadcast('wa-status', st);
   },
@@ -4231,6 +4243,8 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
       const logs = Array.isArray(db.waLogs) ? db.waLogs : [];
       const stats = {
         totalSent: logs.filter((l) => l.status === 'sent').length,
+        deliveredCount: logs.filter((l) => l.ackStatus === 'delivered' || l.ackStatus === 'read').length,
+        readCount: logs.filter((l) => l.ackStatus === 'read').length,
         totalFailed: logs.filter((l) => l.status === 'failed').length,
         totalIncoming: logs.filter((l) => l.status === 'received').length,
         otpSent: logs.filter((l) => l.type === 'otp' && l.status === 'sent').length,

@@ -564,8 +564,24 @@
         const log = JSON.parse(ev.data);
         if (appState.waDash) {
           appState.waDash.logs = [log, ...(appState.waDash.logs || [])].slice(0, 120);
+          appState.waDashLoadedAt = 0;
           if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'whatsapp') {
             renderAdminDashboard();
+          }
+        }
+      } catch {}
+    });
+    es.addEventListener('wa-log-ack', (ev) => {
+      try {
+        const ack = JSON.parse(ev.data);
+        if (appState.waDash && Array.isArray(appState.waDash.logs)) {
+          const item = appState.waDash.logs.find((l) => (ack.messageId && l.messageId === ack.messageId) || (ack.id && l.id === ack.id));
+          if (item) {
+            item.ackStatus = ack.ackStatus;
+            if (ack.status) item.status = ack.status;
+            if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'whatsapp') {
+              renderAdminDashboard();
+            }
           }
         }
       } catch {}
@@ -5308,13 +5324,45 @@
       const stBadgeColor = gw.status === 'ready' ? '#16a34a' : gw.status === 'qr_ready' ? '#f59e0b' : gw.status === 'connecting' ? '#3b82f6' : '#dc2626';
       const stLabel = gw.status === 'ready' ? 'CONNECTED 🟢' : gw.status === 'qr_ready' ? 'SCAN QR / PAIR 🟡' : gw.status === 'connecting' ? 'CONNECTING...' : 'DISCONNECTED 🔴';
       const waSub = appState.waSubDash || 'all';
+      const totalOut = Number(st.totalSent || 0) + Number(st.totalFailed || 0);
+      const deliveryScore = totalOut > 0 ? Math.round((Number(st.totalSent || 0) / totalOut) * 100) : (gw.status === 'ready' ? 100 : 0);
+      const aiReplyScore = Number(st.totalIncoming || 0) > 0 ? Math.min(100, Math.round((Number(st.aiReplies || 0) / Number(st.totalIncoming || 0)) * 100)) : (ws.aiAutoReplyEnabled !== false ? 100 : 0);
+      const healthScore = gw.status === 'ready' ? 100 : gw.status === 'connecting' ? 65 : gw.status === 'qr_ready' ? 40 : 0;
+      const makeScoreGauge = (title, sub, pct, color, footer) => {
+        const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
+        const off = Math.round(220 - (clamped / 100) * 220);
+        return `
+          <div class="acru-card staff-gauge-card" style="padding:14px;">
+            <div class="acru-card-head" style="margin-bottom:4px;">
+              <div>
+                <div class="acru-card-title">${title}</div>
+                <div class="acru-card-sub">${sub}</div>
+              </div>
+              <span class="mini-pill" style="background:${color};color:#fff;font-weight:800;">${clamped}%</span>
+            </div>
+            <svg viewBox="0 0 180 100" style="width:154px;max-width:100%;margin:4px auto 0;display:block;">
+              <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="#e5e7eb" stroke-width="14" stroke-linecap="round" />
+              <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="${color}" stroke-width="14" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="${off}" />
+              <text x="90" y="75" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${clamped}%</text>
+              <text x="90" y="93" text-anchor="middle" font-size="9.5" font-weight="600" fill="#64748b">${footer}</text>
+            </svg>
+          </div>`;
+      };
+      const renderAckPill = (l) => {
+        if (l.status === 'received') return '<span class="mini-pill" style="background:#dbeafe;color:#1e40af;font-weight:700;">📩 Received</span>';
+        if (l.status === 'failed' || l.ackStatus === 'error') return '<span class="mini-pill" style="background:#fee2e2;color:#991b1b;font-weight:700;">✕ Failed</span>';
+        if (l.ackStatus === 'read') return '<span class="mini-pill" style="background:#dbeafe;color:#1d4ed8;font-weight:700;">✓✓ Read</span>';
+        if (l.ackStatus === 'delivered') return '<span class="mini-pill" style="background:#dcfce7;color:#166534;font-weight:700;">✓✓ Delivered</span>';
+        if (l.ackStatus === 'server_ack' || l.messageId) return '<span class="mini-pill" style="background:#fef3c7;color:#92400e;font-weight:700;">✓ Sent to Server</span>';
+        return '<span class="mini-pill" style="background:#dcfce7;color:#166534;font-weight:700;">✓ Sent</span>';
+      };
 
       $('adminTabWhatsapp').innerHTML = `
         <div class="acru-card" style="background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:2px solid #86efac;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
-              <h3 style="margin:0;color:#14532d;">📲 OpenWA WhatsApp Gateway &amp; Analytics</h3>
-              <p class="muted small" style="margin:4px 0 0;">OTP Login + Auto New-Dish &amp; Discount Alerts + Order Bills + Customer Broadcast + 24×7 AI WhatsApp Chat</p>
+              <h3 style="margin:0;color:#14532d;">📲 OpenWA WhatsApp Score &amp; Gateway Dashboard</h3>
+              <p class="muted small" style="margin:4px 0 0;">Live Session Score, Real Phone Delivery Receipts (✓✓), Broadcasts, Auto-Offers &amp; OTP Gateway</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <span class="mini-pill" style="background:${stBadgeColor};color:#fff;font-weight:800;padding:6px 12px;">${stLabel}</span>
@@ -5322,89 +5370,105 @@
             </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px;">
-            <div class="kpi-card" style="background:#fff;border:1px solid #bbf7d0;"><span>Sent Total</span><strong style="color:#15803d;">${Number(st.totalSent || 0)}</strong><small>Delivered OK</small></div>
-            <div class="kpi-card" style="background:#fff;border:1px solid #fde68a;"><span>AI Chats</span><strong style="color:#d97706;">${Number(st.aiReplies || 0)}</strong><small>Incoming: ${Number(st.totalIncoming || 0)}</small></div>
-            <div class="kpi-card" style="background:#fff;border:1px solid #bfdbfe;"><span>OTP Sent</span><strong style="color:#1d4ed8;">${Number(st.otpSent || 0)}</strong><small>Login Verified</small></div>
-            <div class="kpi-card" style="background:#fff;border:1px solid #fbcfe8;"><span>Offer / New Dish</span><strong style="color:#be185d;">${Number(st.discountSent || 0)}</strong><small>Auto Alerts</small></div>
-            <div class="kpi-card" style="background:#fff;border:1px solid #ddd6fe;"><span>Broadcast + Bills</span><strong style="color:#6d28d9;">${Number(st.broadcastSent || 0) + Number(st.billSent || 0)}</strong><small>Bills: ${Number(st.billSent || 0)}</small></div>
-            <div class="kpi-card" style="background:#fff;border:1px solid #fecaca;"><span>Audience Reach</span><strong style="color:#0f172a;">${Number(st.customerAudienceCount || 0)} / ${Number(st.staffAudienceCount || 0)}</strong><small>Cust / Staff • Fail: ${Number(st.totalFailed || 0)}</small></div>
+          <div class="staff-gauge-grid" style="margin-top:12px;">
+            ${makeScoreGauge('📤 Delivery Score', `${Number(st.totalSent || 0)} Sent • ${Number(st.deliveredCount || 0)} ✓✓ Phone`, deliveryScore, '#16a34a', `Failed: ${Number(st.totalFailed || 0)} • OTP: ${Number(st.otpSent || 0)}`)}
+            ${makeScoreGauge('🤖 AI Chat Score', `${Number(st.aiReplies || 0)} AI Replies / ${Number(st.totalIncoming || 0)} In`, aiReplyScore, '#2563eb', `Offers: ${Number(st.discountSent || 0)} • Bills: ${Number(st.billSent || 0)}`)}
+            ${makeScoreGauge('📡 Session & Reach', `${Number(st.customerAudienceCount || 0)} Cust • ${Number(st.staffAudienceCount || 0)} Staff`, healthScore, gw.status === 'ready' ? '#16a34a' : '#f59e0b', gw.status === 'ready' ? 'WhatsApp Linked Active' : 'Scan QR / Pair')}
           </div>
+          ${gw.lastWaDebugLog ? `<div class="small" style="margin-top:8px;color:#475569;background:rgba(255,255,255,0.75);padding:6px 10px;border-radius:8px;">🛠️ Engine Info: <code>${escapeHtml(gw.lastWaDebugLog)}</code></div>` : ''}
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0;">
           ${[
-            ['all', '📊 All Together'],
+            ['all', '📊 Overview & Score'],
             ['connect', '🔗 QR & Connection'],
-            ['broadcast', '📢 Broadcast & Automations'],
-            ['logs', `📋 Delivery Logs (${filteredLogs.length})`]
+            ['broadcast', '📢 Send Message & Broadcast'],
+            ['automations', '⚙️ Smart Automations'],
+            ['logs', `📋 Delivery & ACK Logs (${filteredLogs.length})`]
           ].map(([k, lbl]) => `<button type="button" class="btn ${waSub === k ? 'btn-primary' : 'btn-outline'} btn-xs wa-sub-tab-btn" data-wsub="${k}">${lbl}</button>`).join('')}
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;">
-          <!-- Connection & QR / Pairing Code Box -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;">
+          <!-- 1. Connection & QR / Pairing Code Box -->
           <div class="acru-card ${waSub === 'all' || waSub === 'connect' ? '' : 'hidden'}">
-            <h4>🔗 1. Connect WhatsApp (QR Scan ya 8-Digit Code)</h4>
+            <h4 style="margin-top:0;">🔗 1. Connect WhatsApp (QR Scan / 8-Digit Code)</h4>
             <label style="font-size:0.8rem;font-weight:700;display:block;margin-top:6px;">OpenWA Engine Mode</label>
-            <select id="waModeSelect" style="width:100%;margin:4px 0 8px;">
+            <select id="waModeSelect" style="width:100%;margin:6px 0 10px;">
               <option value="builtin" ${ws.mode !== 'openwa-http' ? 'selected' : ''}>⚡ Built-in OpenWA Baileys (Render &amp; Local Ready — Recommended)</option>
               <option value="openwa-http" ${ws.mode === 'openwa-http' ? 'selected' : ''}>🖥️ External OpenWA REST Server (localhost:2785 / Custom URL)</option>
             </select>
-            <div id="waExternalFields" class="${ws.mode === 'openwa-http' ? '' : 'hidden'}" style="margin-bottom:8px;padding:8px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
+            <div id="waExternalFields" class="${ws.mode === 'openwa-http' ? '' : 'hidden'}" style="margin-bottom:10px;padding:10px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
               <input type="url" id="waOpenwaUrl" value="${escapeHtml(ws.openwaUrl || 'http://127.0.0.1:2785')}" placeholder="OpenWA Server URL (e.g. http://127.0.0.1:2785)" style="width:100%;margin-bottom:6px;" />
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
                 <input type="password" id="waOpenwaApiKey" placeholder="API Key (if set)" />
                 <input type="text" id="waOpenwaSession" value="${escapeHtml(ws.openwaSessionId || 'chatkaro')}" placeholder="Session ID" />
               </div>
-              <p class="muted small" style="margin:6px 0 0;">Webhook URL to paste in OpenWA: <code>${window.location.origin}/api/openwa/webhook</code></p>
+              <p class="muted small" style="margin:6px 0 0;">Webhook URL: <code>${window.location.origin}/api/openwa/webhook</code></p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
               <button type="button" class="btn btn-primary" id="waConnectQrBtn">📷 Connect / Generate QR</button>
               <button type="button" class="btn btn-outline" id="waDisconnectBtn">🔌 Logout / Reset</button>
             </div>
-            <div style="display:flex;gap:6px;margin-top:8px;">
-              <input type="tel" id="waPairPhoneInput" placeholder="Ya 10-digit WhatsApp No. se Pairing Code paayein" style="flex:1;" />
-              <button type="button" class="btn btn-primary" id="waPairBtn" style="background:#0f172a;border-color:#0f172a;">🔢 Pair Code</button>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <input type="tel" id="waPairPhoneInput" placeholder="10-digit WhatsApp No. (Pairing Code)" style="flex:1;min-width:0;" />
+              <button type="button" class="btn btn-primary" id="waPairBtn" style="background:#0f172a;border-color:#0f172a;white-space:nowrap;">🔢 Pair Code</button>
             </div>
             ${gw.lastError ? `<p style="color:#dc2626;font-size:0.8rem;margin:8px 0 0;">⚠️ ${escapeHtml(gw.lastError)}</p>` : ''}
             ${gw.pairingCode ? `<div style="margin-top:10px;padding:12px;background:#fef3c7;border:2px dashed #f59e0b;border-radius:12px;text-align:center;"><small style="color:#92400e;font-weight:700;">WhatsApp → Linked Devices → Link with phone number me yeh code dalein:</small><div style="font-size:1.75rem;font-weight:900;letter-spacing:4px;color:#111;margin-top:4px;">${escapeHtml(gw.pairingCode)}</div></div>` : ''}
             ${gw.qrDataUrl ? `<div style="margin-top:10px;text-align:center;background:#fff;padding:12px;border-radius:12px;border:1px solid #cbd5e1;"><img src="${gw.qrDataUrl}" alt="OpenWA WhatsApp QR" style="width:220px;height:220px;border-radius:8px;" /><p class="muted small" style="margin:6px 0 0;">WhatsApp → Linked Devices → Link a Device → Scan QR</p></div>` : ''}
           </div>
 
-          <!-- Automation Toggles + Custom Broadcast -->
+          <!-- 2. Custom Message & Single Test / Bulk Broadcast Sender -->
           <div class="acru-card ${waSub === 'all' || waSub === 'broadcast' ? '' : 'hidden'}">
-            <h4>⚙️ 2. Smart Automations &amp; AI Chat</h4>
-            <div style="display:grid;gap:6px;margin-top:8px;font-size:0.86rem;">
-              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoAi" ${ws.aiAutoReplyEnabled !== false ? 'checked' : ''} /> 🤖 <strong>WhatsApp AI Chat:</strong> Customers ke message par Chatkaro AI auto-reply &amp; order booking kare</label>
-              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoDisc" ${ws.autoSendDiscounts !== false ? 'checked' : ''} /> 🏷️ <strong>Auto Discount / Daily Deal Alerts:</strong> Discount % ya Daily Deal update hote hi sab customers ko WhatsApp jaye</label>
-              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoDish" ${ws.autoSendNewDish !== false ? 'checked' : ''} /> 🆕 <strong>Auto New-Dish Alert:</strong> Nayi dish add hote hi customers ko WhatsApp alert jaye</label>
-              <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="waAutoBills" ${ws.autoSendBills !== false ? 'checked' : ''} /> 🧾 <strong>Auto WhatsApp Order Bill:</strong> Order place hote hi bill customer ke WhatsApp par jaye</label>
-            </div>
-            <button type="button" class="btn btn-primary" id="waSaveSettingsBtn" style="margin-top:10px;background:#0f172a;border-color:#0f172a;">💾 Save OpenWA Settings</button>
-
-            <hr style="margin:14px 0;border:none;border-top:1px solid #e2e8f0;" />
-            <h4>📢 3. Custom Message / Bulk Broadcast Sender</h4>
-            <select id="waBroadcastAudience" style="width:100%;margin-bottom:6px;">
+            <h4 style="margin-top:0;">📢 2. Send Custom Message / Broadcast</h4>
+            <label style="font-size:0.8rem;font-weight:700;display:block;margin-bottom:4px;">Select Target Audience</label>
+            <select id="waBroadcastAudience" style="width:100%;margin-bottom:8px;">
+              <option value="single">📱 Single Phone Number (Direct Message / Test)</option>
               <option value="customers">👥 All Registered Customers (${Number(st.customerAudienceCount || 0)} numbers)</option>
               <option value="staff">🛎️🛵 All Staff — Waiters &amp; Riders (${Number(st.staffAudienceCount || 0)} numbers)</option>
               <option value="all">🌐 Everyone — Customers + Staff</option>
-              <option value="single">📱 Single Phone Number (Test / Custom)</option>
             </select>
-            <input type="tel" id="waSinglePhoneInput" class="hidden" placeholder="Enter 10-digit WhatsApp Number (e.g. 9876543210)" style="width:100%;margin-bottom:6px;" />
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
-              <button type="button" class="btn btn-outline wa-tpl-btn" data-tpl="🎉 *Chatkaro Food Hub Special Offer!*\nAaj hi order karein aur payein *15% OFF* sabhi Pure Veg dishes par!\n👉 https://chatkara-28df.onrender.com" style="font-size:0.74rem;padding:4px 8px;">🏷️ Discount Template</button>
-              <button type="button" class="btn btn-outline wa-tpl-btn" data-tpl="🍲 *Aaj Ka Fresh Menu Live Hai!*\nGarma-garam Kaju Curry, Masala Dosa aur Punjabi Thali sirf aapke liye.\n👉 https://chatkara-28df.onrender.com" style="font-size:0.74rem;padding:4px 8px;">🍲 Weekend Menu</button>
+            <input type="tel" id="waSinglePhoneInput" placeholder="Enter 10-digit WhatsApp Number (e.g. 9027453058)" style="width:100%;margin-bottom:8px;" />
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              <button type="button" class="btn btn-outline btn-xs wa-tpl-btn" data-tpl="🎉 *Chatkaro Food Hub Special Offer!*\nAaj hi order karein aur payein *15% OFF* sabhi Pure Veg dishes par!\n👉 https://chatkara-28df.onrender.com">🏷️ Discount Template</button>
+              <button type="button" class="btn btn-outline btn-xs wa-tpl-btn" data-tpl="🍲 *Aaj Ka Fresh Menu Live Hai!*\nGarma-garam Kaju Curry, Masala Dosa aur Punjabi Thali sirf aapke liye.\n👉 https://chatkara-28df.onrender.com">🍲 Weekend Menu</button>
             </div>
-            <textarea id="waBroadcastMsg" rows="3" placeholder="Sabhi customers ya kisi ek number ko bhejne ke liye custom message likhein..." style="width:100%;margin-bottom:6px;"></textarea>
-            <button type="button" class="btn btn-primary" id="waBroadcastBtn" style="width:100%;">🚀 Send Custom WhatsApp Message</button>
+            <textarea id="waBroadcastMsg" rows="3" placeholder="Message type karein jo direct recipient ke WhatsApp par bhejna hai..." style="width:100%;margin-bottom:8px;"></textarea>
+            <button type="button" class="btn btn-primary" id="waBroadcastBtn" style="width:100%;">🚀 Send WhatsApp Message Now</button>
             ${gw.broadcastProgress?.active ? `<p class="muted small" style="margin-top:6px;color:#15803d;">⏳ Sending Broadcast: ${gw.broadcastProgress.sent}/${gw.broadcastProgress.total} sent (${gw.broadcastProgress.failed} failed)...</p>` : ''}
           </div>
         </div>
 
-        <!-- Analytics Message Logs Table -->
+        <!-- 3. Clean Automation Rows (No Broken Column Wrapping) -->
+        <div class="acru-card ${waSub === 'all' || waSub === 'automations' ? '' : 'hidden'}" style="margin-top:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h4 style="margin:0;">⚙️ 3. Smart WhatsApp Automations &amp; AI Chat</h4>
+            <button type="button" class="btn btn-primary btn-sm" id="waSaveSettingsBtn" style="background:#0f172a;border-color:#0f172a;">💾 Save Settings</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px;">
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;cursor:pointer;">
+              <div><strong style="display:block;font-size:0.86rem;color:#0f172a;">🤖 WhatsApp AI Chat</strong><span class="small muted">Customer message par AI auto-reply &amp; dish suggestions</span></div>
+              <input type="checkbox" id="waAutoAi" ${ws.aiAutoReplyEnabled !== false ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;" />
+            </label>
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;cursor:pointer;">
+              <div><strong style="display:block;font-size:0.86rem;color:#0f172a;">🏷️ Auto Discount Alerts</strong><span class="small muted">Discount % ya Daily Deal update hote hi sabko alert</span></div>
+              <input type="checkbox" id="waAutoDisc" ${ws.autoSendDiscounts !== false ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;" />
+            </label>
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;cursor:pointer;">
+              <div><strong style="display:block;font-size:0.86rem;color:#0f172a;">🆕 Auto New-Dish Alert</strong><span class="small muted">Nayi dish add hote hi customers ko WhatsApp alert</span></div>
+              <input type="checkbox" id="waAutoDish" ${ws.autoSendNewDish !== false ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;" />
+            </label>
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;cursor:pointer;">
+              <div><strong style="display:block;font-size:0.86rem;color:#0f172a;">🧾 Auto Order Bills</strong><span class="small muted">Order place hote hi official bill customer WhatsApp par</span></div>
+              <input type="checkbox" id="waAutoBills" ${ws.autoSendBills !== false ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;" />
+            </label>
+          </div>
+        </div>
+
+        <!-- 4. Analytics Message Logs Table with Real Phone Delivery Receipts -->
         <div class="acru-card ${waSub === 'all' || waSub === 'logs' ? '' : 'hidden'}" style="margin-top:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-            <h4 style="margin:0;">📊 WhatsApp Message Delivery &amp; AI Chat Dashboard (${filteredLogs.length})</h4>
+            <h4 style="margin:0;">📋 4. Real Delivery Receipt &amp; AI Chat Logs (${filteredLogs.length})</h4>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               ${[
                 ['all', 'All'],
@@ -5426,7 +5490,7 @@
                   <th style="padding:6px;">Customer / Number</th>
                   <th style="padding:6px;">Type</th>
                   <th style="padding:6px;">Message</th>
-                  <th style="padding:6px;">Status</th>
+                  <th style="padding:6px;">Delivery ACK Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -5436,7 +5500,7 @@
                     <td style="padding:6px;"><strong>${escapeHtml(l.toName || 'Guest')}</strong><br/><small class="muted">+${escapeHtml(l.toPhone)}</small></td>
                     <td style="padding:6px;"><span class="mini-pill">${escapeHtml(l.type)}</span></td>
                     <td style="padding:6px;max-width:340px;">${escapeHtml(l.textPreview)}</td>
-                    <td style="padding:6px;"><span class="mini-pill" style="background:${l.status === 'sent' ? '#dcfce7' : l.status === 'received' ? '#dbeafe' : '#fee2e2'};color:${l.status === 'sent' ? '#166534' : l.status === 'received' ? '#1e40af' : '#991b1b'};">${escapeHtml(l.status)}</span>${l.error ? `<br/><small style="color:#dc2626;">${escapeHtml(l.error)}</small>` : ''}</td>
+                    <td style="padding:6px;">${renderAckPill(l)}${l.error ? `<br/><small style="color:#dc2626;">${escapeHtml(l.error)}</small>` : ''}</td>
                   </tr>
                 `).join('') : `<tr><td colspan="5" class="muted" style="padding:14px;text-align:center;">Abhi koi WhatsApp activity log nahi hai. Upar se Connect QR dabakar WhatsApp link karein!</td></tr>`}
               </tbody>
@@ -5520,21 +5584,35 @@
       });
 
       $('waBroadcastBtn')?.addEventListener('click', async () => {
+        const btn = $('waBroadcastBtn');
         const audience = $('waBroadcastAudience').value;
         const text = $('waBroadcastMsg').value.trim();
         if (!text) return showToast('Message likhein pehle!');
+        btn.disabled = true;
+        btn.textContent = '⏳ Sending to WhatsApp...';
         try {
           if (audience === 'single') {
             const phone = $('waSinglePhoneInput').value.trim();
-            if (!phone) return showToast('10-digit mobile number enter karein!');
-            await api('/api/admin/wa/send', 'POST', { phone, text }, pinHeaders);
-            showToast('📲 WhatsApp message sent!');
+            if (!phone) {
+              btn.disabled = false; btn.textContent = '🚀 Send WhatsApp Message Now';
+              return showToast('10-digit mobile number enter karein!');
+            }
+            const out = await api('/api/admin/wa/send', 'POST', { phone, text }, pinHeaders);
+            showToast(`📲 WhatsApp sent to +${out.entry?.toPhone || phone}!`);
+            setTimeout(() => refreshWaDash().catch(() => {}), 2500);
           } else {
             const r = await api('/api/admin/wa/broadcast', 'POST', { audience, text }, pinHeaders);
             showToast(`🚀 Broadcast started for ${r.queued} contacts!`);
           }
           await refreshWaDash();
-        } catch (err) { showToast(err.message); }
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          if ($('waBroadcastBtn')) {
+            $('waBroadcastBtn').disabled = false;
+            $('waBroadcastBtn').textContent = '🚀 Send WhatsApp Message Now';
+          }
+        }
       });
     }
 
