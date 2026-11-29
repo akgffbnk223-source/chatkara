@@ -1693,22 +1693,29 @@
       ${cards.map((c, idx) => {
         const grads = ['grad-coral', 'grad-blue', 'grad-purple', 'grad-teal'];
         const cls = grads[idx % grads.length];
-        const pct = Math.max(8, Math.min(100, Number(c.pct ?? 85)));
+        const pct = Math.max(0, Math.min(100, Number(c.pct ?? 85)));
         const r = 18;
         const circ = 2 * Math.PI * r;
         const off = circ - (circ * pct) / 100;
+        const needleDeg = Math.round(-120 + (pct * 240) / 100);
+        const speedDetail = escapeHtml(c.detail || c.sub || `${pct}% Live Speed`);
         return `
-          <div class="shops-grad-card ${cls}">
+          <div class="shops-grad-card ${cls} speedo-card" tabindex="0" data-speed="${pct}" data-speed-title="${escapeHtml(c.label)}">
             <span class="shops-grad-lbl">${c.label}</span>
             <strong class="shops-grad-val">${c.value}</strong>
-            <div class="shops-ring-box">
+            <div class="shops-ring-box" title="Speed: ${pct}%">
               <svg viewBox="0 0 46 46" class="shops-ring-svg" aria-hidden="true">
                 <circle cx="23" cy="23" r="${r}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4.5" />
                 <circle cx="23" cy="23" r="${r}" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 23 23)" />
+                <g class="speedo-needle" style="--needle-deg:${needleDeg}deg;transform-origin:23px 23px;">
+                  <line x1="23" y1="23" x2="23" y2="10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
+                  <polygon points="23,6.5 20.6,12 25.4,12" fill="#ffffff" />
+                  <circle cx="23" cy="23" r="3.2" fill="#ffffff" />
+                </g>
               </svg>
-              <span class="shops-ring-arrow">${idx % 2 === 0 ? '↗' : '↙'}</span>
             </div>
             <small class="shops-grad-pct">${c.sub || `${pct}% Live`}</small>
+            <div class="speed-pop">⚡ <strong>${pct}%</strong> • ${speedDetail}</div>
           </div>`;
       }).join('')}
     </div>`;
@@ -3688,6 +3695,7 @@
         api('/api/admin/activity', 'GET', null, headers).catch(() => null)
       ]);
       appState.salesData = res.sales;
+      appState.overviewSummary = res.overviewSummary || null;
       appState.adminStaffProfiles = Array.isArray(res.staffProfiles) ? res.staffProfiles : [];
       appState.adminSalaryPayouts = Array.isArray(res.salaryPayouts) ? res.salaryPayouts : [];
       appState.adminCustomersFull = Array.isArray(res.customersFull) ? res.customersFull : [];
@@ -3856,6 +3864,16 @@
       renderAdminDashboard();
     });
   }
+  if ($('adminDashboard')) {
+    $('adminDashboard').addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, select, textarea, canvas')) return;
+      const card = e.target.closest('.speedo-card');
+      $('adminDashboard').querySelectorAll('.speedo-card.speed-active').forEach((el) => {
+        if (el !== card) el.classList.remove('speed-active');
+      });
+      if (card) card.classList.toggle('speed-active');
+    });
+  }
 
   function renderAdminDashboard() {
     const realOrders = appState.orders.filter((o) => !o.isFake);
@@ -3986,44 +4004,162 @@
       const parcelSharePct = sales.totalRevenue > 0 ? Math.round((ps.revenue / sales.totalRevenue) * 100) : 0;
       const guestsTotal = Math.max(appState.customersAll?.length || 0, sales.validOrdersCount);
       const guestsActivePct = guestsTotal > 0 ? Math.min(100, Math.round((sales.validOrdersCount / guestsTotal) * 100)) : 75;
-      const makeRingSvg = (pct, color, arrowChar) => {
+      const makeRingSvg = (pct, color) => {
         const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
         const r = 18;
         const c = 2 * Math.PI * r;
         const off = c - (c * clamped) / 100;
+        const needleDeg = Math.round(-120 + (clamped * 240) / 100);
         return `
-          <div class="shops-ring-box">
+          <div class="shops-ring-box" title="Speed: ${clamped}%">
             <svg viewBox="0 0 46 46" class="shops-ring-svg" aria-hidden="true">
               <circle cx="23" cy="23" r="${r}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4.5" />
               <circle cx="23" cy="23" r="${r}" fill="none" stroke="${color}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 23 23)" />
+              <g class="speedo-needle" style="--needle-deg:${needleDeg}deg;transform-origin:23px 23px;">
+                <line x1="23" y1="23" x2="23" y2="10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
+                <polygon points="23,6.5 20.6,12 25.4,12" fill="#ffffff" />
+                <circle cx="23" cy="23" r="3.2" fill="#ffffff" />
+              </g>
             </svg>
-            <span class="shops-ring-arrow">${arrowChar}</span>
           </div>`;
       };
-      const makeMiniRingSvg = (pct, strokeColor, arrowChar) => {
-        const clamped = Math.max(8, Math.min(100, Number(pct) || 0));
+      const makeMiniRingSvg = (pct, strokeColor) => {
+        const clamped = Math.max(4, Math.min(100, Number(pct) || 0));
         const r = 20;
         const c = 2 * Math.PI * r;
         const off = c - (c * clamped) / 100;
+        const needleDeg = Math.round(-120 + (clamped * 240) / 100);
         return `
-          <div class="shops-mini-ring">
+          <div class="shops-mini-ring" title="Speed: ${clamped}%">
             <svg viewBox="0 0 52 52" aria-hidden="true">
               <circle cx="26" cy="26" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="5.5" />
               <circle cx="26" cy="26" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 26 26)" />
+              <g class="speedo-needle" style="--needle-deg:${needleDeg}deg;transform-origin:26px 26px;">
+                <line x1="26" y1="26" x2="26" y2="12" stroke="${strokeColor}" stroke-width="2.4" stroke-linecap="round" />
+                <polygon points="26,8.5 23.4,14 28.6,14" fill="${strokeColor}" />
+                <circle cx="26" cy="26" r="3.4" fill="#0f172a" />
+              </g>
             </svg>
-            <span>${arrowChar}</span>
           </div>`;
       };
+      const ov = appState.overviewSummary || {};
+      const actSnap = appState.adminActivity || { shopEvents: [], adminLogins: [], topTappedDishes: [], summary: {} };
+      const actSum = actSnap.summary || {};
+      const activeOrdersCount = realOrders.filter((o) => o.status !== 'served' && o.status !== 'cancelled').length;
+      const waSentN = Number(ov.waSent || 0);
+      const waFailN = Number(ov.waFailed || 0);
+      const waScorePct = ov.waStatus === 'ready'
+        ? (waSentN + waFailN > 0 ? Math.round((waSentN / (waSentN + waFailN)) * 100) : 100)
+        : (waSentN > 0 ? 55 : 20);
+      const apiCallsN = Number(ov.apiCallsTotal || 0);
+      const apiMsgSentN = Number(ov.apiMessagesSent || 0);
+      const aiChatsN = Number(ov.aiChatsTotal || 0);
+      const aiOrdN = Number(ov.aiOrdersConfirmed || 0);
+      const aiScorePct = aiChatsN > 0 ? Math.min(100, Math.max(30, Math.round((aiOrdN / aiChatsN) * 100) + Math.min(50, aiChatsN * 5))) : 45;
+      const tapsN = Number(actSum.totalTaps ?? ov.shopTapsTotal ?? 0);
+      const loginsN = Number(actSum.adminLoginSuccess ?? ov.adminLoginsTotal ?? 0);
+      const shopTapScore = Math.min(100, Math.max(20, tapsN * 4 + Number(actSum.cartAdds ?? ov.cartAddsTotal ?? 0) * 6));
+      const tableScorePct = appState.tables.length ? Math.max(12, Math.round((occupiedTables / appState.tables.length) * 100)) : 0;
+      const revList = Array.isArray(appState.reviews) ? appState.reviews : [];
+      const reviewScorePct = revList.length ? Math.min(100, Math.round((revList.reduce((s, r) => s + Number(r.rating || 5), 0) / (revList.length * 5)) * 100)) : 96;
+
+      const unifiedScoreModules = [
+        {
+          title: '📦 Orders Speed',
+          pct: healthPct,
+          color: '#ea580c',
+          metric: `${sales.servedOrdersCount}/${sales.validOrdersCount} Served`,
+          detail: `Orders Velocity: ₹${sales.totalRevenue.toLocaleString('en-IN')} • Active: ${activeOrdersCount}`,
+          jump: 'orders'
+        },
+        {
+          title: '📲 OpenWA + API',
+          pct: waScorePct,
+          color: '#16a34a',
+          metric: `${waSentN} WA • ${apiCallsN} API`,
+          detail: `Delivery: ${Number(ov.waDelivered || 0)} ✓✓ • API Keys: ${Number(ov.apiKeysCount || 0)} (${apiMsgSentN} sent)`,
+          jump: 'whatsapp'
+        },
+        {
+          title: '🤖 AI Sales Brain',
+          pct: aiScorePct,
+          color: '#7c3aed',
+          metric: `${aiChatsN} Chats • ${aiOrdN} Ord`,
+          detail: `AI Conversations: ${aiChatsN} • Orders Placed: ${aiOrdN}`,
+          jump: 'ai'
+        },
+        {
+          title: '🕵️ Shop Taps & Login',
+          pct: shopTapScore,
+          color: '#2563eb',
+          metric: `${tapsN} Taps • ${loginsN} Auth`,
+          detail: `Shop Views/Taps: ${tapsN} • Admin Logins: ${loginsN}`,
+          jump: 'activity'
+        },
+        {
+          title: '🪑 Tables & Guests',
+          pct: tableScorePct,
+          color: '#0d9488',
+          metric: `${occupiedTables}/${appState.tables.length} Live`,
+          detail: `QR Tables Occupied: ${occupiedTables} of ${appState.tables.length} • Parcels: ${ps.totalCount}`,
+          jump: 'tables'
+        },
+        {
+          title: '⭐ Guest Reviews',
+          pct: reviewScorePct,
+          color: '#d97706',
+          metric: `${revList.length} Reviews`,
+          detail: `Avg Rating Score: ${reviewScorePct}% • Menu Items: ${appState.menu.length}`,
+          jump: 'reviews'
+        }
+      ];
+      const renderUnifiedSpeedometers = (compact = false) => `
+        <div class="acru-card unified-scores-card ${compact ? 'is-compact' : ''}">
+          <div class="acru-card-head">
+            <div>
+              <div class="acru-card-title">⚡ All-System Live Scores &amp; Speedometers</div>
+              <div class="acru-card-sub">Hover (PC) or Tap (Phone) any dial needle for live speed &amp; module stats</div>
+            </div>
+            <span class="shops-purple-pill">6 Modules Live</span>
+          </div>
+          <div class="unified-speedo-grid ${compact ? 'cols-2' : ''}">
+            ${unifiedScoreModules.map((m) => {
+              const clamped = Math.max(0, Math.min(100, Number(m.pct || 0)));
+              const off = Math.round(138 - (clamped / 100) * 138);
+              const needleDeg = Math.round(-90 + (clamped * 180) / 100);
+              return `
+                <div class="speedo-tile speedo-card" tabindex="0" data-speed="${clamped}">
+                  <div class="speedo-tile-top">
+                    <span class="speedo-tile-title">${m.title}</span>
+                    <button type="button" class="speedo-jump-pill" data-jump="${m.jump}">Open →</button>
+                  </div>
+                  <div class="speedo-gauge-wrap">
+                    <svg viewBox="0 0 120 72" class="speedo-semi-svg" aria-hidden="true">
+                      <path d="M 16 60 A 44 44 0 0 1 104 60" fill="none" stroke="#e2e8f0" stroke-width="10" stroke-linecap="round" />
+                      <path d="M 16 60 A 44 44 0 0 1 104 60" fill="none" stroke="${m.color}" stroke-width="10" stroke-linecap="round" stroke-dasharray="138" stroke-dashoffset="${off}" />
+                      <g class="speedo-needle speedo-needle-arc" style="--needle-deg:${needleDeg}deg;transform-origin:60px 60px;">
+                        <line x1="60" y1="60" x2="60" y2="22" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round" />
+                        <polygon points="60,16 56.5,24 63.5,24" fill="${m.color}" />
+                        <circle cx="60" cy="60" r="4.5" fill="#0f172a" />
+                        <circle cx="60" cy="60" r="2" fill="#ffffff" />
+                      </g>
+                    </svg>
+                    <div class="speedo-tile-pct" style="color:${m.color}">${clamped}%</div>
+                  </div>
+                  <div class="speedo-tile-meta">${m.metric}</div>
+                  <div class="speed-pop">⚡ Speed: <strong>${clamped}%</strong> • ${escapeHtml(m.detail)}</div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+
       const topCats = (sales.categorySales.length
         ? sales.categorySales
         : [{ category: 'Menu Ready', revenue: Math.max(1, sales.totalRevenue || 100) }]
       ).slice(0, 5);
       const multiRingColors = ['#4f46e5', '#f97316', '#ec4899', '#10b981', '#0ea5e9'];
-      const activeOrdersCount = realOrders.filter((o) => o.status !== 'served' && o.status !== 'cancelled').length;
 
       const salesDashStyle = appState.salesDashStyle || 'bento'; // bento | willow
-      const actSnap = appState.adminActivity || { shopEvents: [], adminLogins: [], topTappedDishes: [], summary: {} };
-      const actSum = actSnap.summary || {};
       const willowHtml = `
         <div class="willow-wrap">
           <div class="willow-4row">
@@ -4139,6 +4275,7 @@
               </div>
             </div>
           </div>
+          ${renderUnifiedSpeedometers(false)}
         </div>`;
 
       $('adminTabSales').innerHTML = `
@@ -4205,6 +4342,8 @@
             </button>
           </div>
 
+          ${renderUnifiedSpeedometers(true)}
+
           <div class="mob-donut-card">
             <div class="mob-donut-left">
               <svg viewBox="0 0 110 110" class="mob-donut-svg" aria-hidden="true">
@@ -4268,29 +4407,33 @@
           <div class="shops-left-col">
             <!-- Row 1: 4 Colorful Gradient KPI Tiles -->
             <div class="shops-kpi-4row">
-              <div class="shops-grad-card grad-coral">
+              <div class="shops-grad-card grad-coral speedo-card" tabindex="0">
                 <span class="shops-grad-lbl">Total Orders</span>
                 <strong class="shops-grad-val">${realOrders.length.toLocaleString('en-IN')}</strong>
-                ${makeRingSvg(healthPct, '#ffffff', '↗')}
+                ${makeRingSvg(healthPct, '#ffffff')}
                 <small class="shops-grad-pct">${healthPct}% Served</small>
+                <div class="speed-pop">⚡ Speed: <strong>${healthPct}%</strong> • ${sales.servedOrdersCount}/${sales.validOrdersCount} Orders Served</div>
               </div>
-              <div class="shops-grad-card grad-blue">
+              <div class="shops-grad-card grad-blue speedo-card" tabindex="0">
                 <span class="shops-grad-lbl">Total Sales</span>
                 <strong class="shops-grad-val">₹${sales.totalRevenue.toLocaleString('en-IN')}</strong>
-                ${makeRingSvg(onlineSharePct || 80, '#ffffff', '↙')}
+                ${makeRingSvg(onlineSharePct || 80, '#ffffff')}
                 <small class="shops-grad-pct">${onlineSharePct}% Online</small>
+                <div class="speed-pop">⚡ Speed: <strong>${onlineSharePct}%</strong> • Online Paid ₹${payS.onlinePaidRevenue.toLocaleString('en-IN')}</div>
               </div>
-              <div class="shops-grad-card grad-purple">
+              <div class="shops-grad-card grad-purple speedo-card" tabindex="0">
                 <span class="shops-grad-lbl">Today Revenue</span>
                 <strong class="shops-grad-val">₹${sales.todayRevenue.toLocaleString('en-IN')}</strong>
-                ${makeRingSvg(targetPct || 65, '#ffffff', '↗')}
+                ${makeRingSvg(targetPct || 65, '#ffffff')}
                 <small class="shops-grad-pct">${targetPct}% Goal</small>
+                <div class="speed-pop">⚡ Speed: <strong>${targetPct}%</strong> • Daily Revenue Target</div>
               </div>
-              <div class="shops-grad-card grad-teal">
+              <div class="shops-grad-card grad-teal speedo-card" tabindex="0">
                 <span class="shops-grad-lbl">Shop Guests</span>
                 <strong class="shops-grad-val">${guestsTotal.toLocaleString('en-IN')}</strong>
-                ${makeRingSvg(guestsActivePct, '#ffffff', '↙')}
+                ${makeRingSvg(guestsActivePct, '#ffffff')}
                 <small class="shops-grad-pct">${guestsActivePct}% Active</small>
+                <div class="speed-pop">⚡ Speed: <strong>${guestsActivePct}%</strong> • ${tapsN} Shop Taps &amp; Views</div>
               </div>
             </div>
 
@@ -4421,32 +4564,38 @@
                 </div>
               </div>
             </div>
+            ${renderUnifiedSpeedometers(false)}
           </div>
 
           <!-- Right Rail (Image 1 Right Column) -->
           <div class="shops-right-col">
-            <div class="acru-card shops-mini-stat-card">
+            <div class="acru-card shops-mini-stat-card speedo-card" tabindex="0">
               <div>
                 <div class="shops-mini-meta green">${healthPct}% / 100%</div>
                 <div class="acru-card-sub">Average Order Bill</div>
                 <div class="shops-mini-num">₹${sales.avgOrderValue.toLocaleString('en-IN')}</div>
               </div>
-              ${makeMiniRingSvg(healthPct, '#f97316', '↗')}
+              ${makeMiniRingSvg(healthPct, '#f97316')}
+              <div class="speed-pop">⚡ Speed: <strong>${healthPct}%</strong> • Avg Bill ₹${sales.avgOrderValue}</div>
             </div>
 
-            <div class="acru-card shops-mini-stat-card">
+            <div class="acru-card shops-mini-stat-card speedo-card" tabindex="0">
               <div>
                 <div class="shops-mini-meta pink">${parcelSharePct}% / 100%</div>
                 <div class="acru-card-sub">Parcel &amp; Delivery Total</div>
                 <div class="shops-mini-num">₹${ps.revenue.toLocaleString('en-IN')}</div>
               </div>
-              ${makeMiniRingSvg(parcelSharePct || 35, '#9333ea', '↙')}
+              ${makeMiniRingSvg(parcelSharePct || 35, '#9333ea')}
+              <div class="speed-pop">⚡ Speed: <strong>${parcelSharePct}%</strong> • ${ps.totalCount} Parcels</div>
             </div>
 
-            <div class="acru-card shops-big-ring-card">
+            <div class="acru-card shops-big-ring-card speedo-card" tabindex="0">
               <svg viewBox="0 0 150 150" class="shops-big-ring-svg" aria-hidden="true">
                 <circle cx="75" cy="75" r="56" fill="none" stroke="#ffedd5" stroke-width="14" />
                 <circle cx="75" cy="75" r="56" fill="none" stroke="#f97316" stroke-width="14" stroke-linecap="round" stroke-dasharray="351.8" stroke-dashoffset="${(351.8 - (351.8 * healthPct) / 100).toFixed(1)}" transform="rotate(-90 75 75)" />
+                <g class="speedo-needle" style="--needle-deg:${Math.round((healthPct * 360) / 100)}deg;transform-origin:75px 75px;">
+                  <polygon points="75,6 70,17 80,17" fill="#0f172a" stroke="#ffffff" stroke-width="1.2" />
+                </g>
                 <text x="75" y="72" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${healthPct}%</text>
                 <text x="75" y="92" text-anchor="middle" font-size="10.5" font-weight="600" fill="#64748b">Orders Served</text>
               </svg>
@@ -4454,6 +4603,7 @@
                 <span><i style="background:#e2e8f0"></i> ${appState.tables.length} Tables</span>
                 <span><i style="background:#f97316"></i> ${occupiedTables} Booked</span>
               </div>
+              <div class="speed-pop">⚡ Speed: <strong>${healthPct}%</strong> • ${sales.servedOrdersCount}/${sales.validOrdersCount} Served (${occupiedTables} Tables Active)</div>
             </div>
 
             <!-- 2x2 Status Tiles -->
@@ -6156,6 +6306,7 @@
       const ws = dash.waSettings || {};
       const st = dash.stats || {};
       const logs = Array.isArray(dash.logs) ? dash.logs : [];
+      const apiKeys = Array.isArray(dash.apiKeys) ? dash.apiKeys : [];
       const waFilter = appState.waLogFilter || 'all';
       const filteredLogs = logs.filter((l) => {
         if (waFilter === 'all') return true;
@@ -6174,8 +6325,9 @@
       const makeScoreGauge = (title, sub, pct, color, footer) => {
         const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
         const off = Math.round(220 - (clamped / 100) * 220);
+        const needleDeg = Math.round(-90 + (clamped * 180) / 100);
         return `
-          <div class="acru-card staff-gauge-card" style="padding:14px;">
+          <div class="acru-card staff-gauge-card speedo-card" tabindex="0" style="padding:14px;">
             <div class="acru-card-head" style="margin-bottom:4px;">
               <div>
                 <div class="acru-card-title">${title}</div>
@@ -6186,9 +6338,16 @@
             <svg viewBox="0 0 180 100" style="width:154px;max-width:100%;margin:4px auto 0;display:block;">
               <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="#e5e7eb" stroke-width="14" stroke-linecap="round" />
               <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="${color}" stroke-width="14" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="${off}" />
-              <text x="90" y="75" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${clamped}%</text>
-              <text x="90" y="93" text-anchor="middle" font-size="9.5" font-weight="600" fill="#64748b">${footer}</text>
+              <g class="speedo-needle speedo-needle-arc" style="--needle-deg:${needleDeg}deg;transform-origin:90px 88px;">
+                <line x1="90" y1="88" x2="90" y2="26" stroke="#0f172a" stroke-width="3" stroke-linecap="round" />
+                <polygon points="90,19 85.5,29 94.5,29" fill="${color}" />
+                <circle cx="90" cy="88" r="5.5" fill="#0f172a" />
+                <circle cx="90" cy="88" r="2.4" fill="#ffffff" />
+              </g>
+              <text x="90" y="72" text-anchor="middle" font-size="22" font-weight="800" fill="#0f172a">${clamped}%</text>
+              <text x="90" y="96" text-anchor="middle" font-size="9" font-weight="600" fill="#64748b">${footer}</text>
             </svg>
+            <div class="speed-pop">⚡ Speed: <strong>${clamped}%</strong> • ${escapeHtml(sub)} (${escapeHtml(footer)})</div>
           </div>`;
       };
       const renderAckPill = (l) => {
@@ -6236,6 +6395,7 @@
             ['connect', '🔗 QR & Connection'],
             ['broadcast', '📢 Send Message & Broadcast'],
             ['automations', '⚙️ Smart Automations'],
+            ['apikeys', `🔑 API Keys (${apiKeys.length}) • ${Number(st.apiCallsTotal || 0)} Calls`],
             ['logs', `📋 Delivery & ACK Logs (${filteredLogs.length})`]
           ].map(([k, lbl]) => `<button type="button" class="btn ${waSub === k ? 'btn-primary' : 'btn-outline'} btn-xs wa-sub-tab-btn" data-wsub="${k}">${lbl}</button>`).join('')}
         </div>
@@ -6358,6 +6518,56 @@
               </tbody>
             </table>
           </div>
+        </div>
+
+        <!-- 5. WhatsApp REST API Key Generator & Live Usage Monitor -->
+        <div class="acru-card ${waSub === 'all' || waSub === 'apikeys' ? '' : 'hidden'}" style="margin-top:14px;border:1.5px solid #cbd5e1;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+            <div>
+              <h4 style="margin:0;">🔑 5. Developer WhatsApp API &amp; Live Usage Monitor</h4>
+              <p class="small muted" style="margin:3px 0 0;">Create API keys for your billing apps, ERP, or bots and track live API calls &amp; sent messages</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="mini-pill" style="background:#eef2ff;color:#4338ca;font-weight:800;">🔑 Keys: ${Number(st.apiKeysCount ?? apiKeys.length)}</span>
+              <span class="mini-pill" style="background:#fef3c7;color:#b45309;font-weight:800;">⚡ Calls: ${Number(st.apiCallsTotal || 0)}</span>
+              <span class="mini-pill" style="background:#dcfce7;color:#15803d;font-weight:800;">✓ Sent: ${Number(st.apiMessagesSent || 0)}</span>
+            </div>
+          </div>
+
+          <div class="wa-api-gen-row">
+            <input type="text" id="waNewApiKeyName" placeholder="App / Integration Name (e.g. POS Billing, Website Bot)" />
+            <input type="text" id="waTestApiPhone" placeholder="Test Phone (e.g. 919054633908)" value="${escapeHtml(appState.settings?.phone || '919054633908')}" />
+            <button type="button" class="btn btn-primary btn-sm" id="waGenApiKeyBtn">➕ Generate API Key</button>
+          </div>
+
+          <div id="waApiKeysList" class="wa-api-keys-list">
+            ${apiKeys.length ? apiKeys.map((k) => {
+              const rate = Number(k.callsCount || 0) > 0 ? Math.round((Number(k.messagesSent || 0) / Number(k.callsCount || 0)) * 100) : 100;
+              return `
+                <div class="wa-api-key-card">
+                  <div class="wa-api-key-info">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <strong>${escapeHtml(k.name || 'API Key')}</strong>
+                      <span class="mini-pill" style="background:#dcfce7;color:#166534;font-weight:700;">Active • ${rate}% OK</span>
+                      <span class="mini-pill">Calls: ${Number(k.callsCount || 0)}</span>
+                      <span class="mini-pill">Sent: ${Number(k.messagesSent || 0)}</span>
+                    </div>
+                    <code class="wa-api-code">${escapeHtml(k.key)}</code>
+                    <small class="muted">${k.lastUsedAt ? 'Last used: ' + new Date(k.lastUsedAt).toLocaleString('en-IN') : 'Never called yet'}${k.lastError ? ' • Err: ' + escapeHtml(k.lastError) : ''}</small>
+                  </div>
+                  <div class="wa-api-key-actions">
+                    <button type="button" class="btn btn-outline btn-xs wa-copy-key-btn" data-key="${escapeHtml(k.key)}">📋 Copy</button>
+                    <button type="button" class="btn btn-whatsapp btn-xs wa-test-key-btn" data-key="${escapeHtml(k.key)}">⚡ Test Send</button>
+                    <button type="button" class="btn btn-danger btn-xs wa-del-key-btn" data-id="${escapeHtml(k.id)}">🗑️ Revoke</button>
+                  </div>
+                </div>`;
+            }).join('') : '<div class="muted small" style="padding:10px;background:#f8fafc;border-radius:10px;">Abhi koi WhatsApp API key generate nahi ki gayi hai. Upar App Name daalkar <strong>Generate API Key</strong> dabayein!</div>'}
+          </div>
+
+          <div class="wa-api-curl-box">
+            <strong>📡 REST Endpoint:</strong> <code>POST ${escapeHtml(window.location.origin)}/api/v1/whatsapp/send</code>
+            <small>Headers: <code>x-wa-api-key: &lt;YOUR_KEY&gt;</code> &nbsp;|&nbsp; Body: <code>{"phone":"919054633908","message":"Order confirmed!"}</code></small>
+          </div>
         </div>`;
 
       const refreshWaDash = async () => {
@@ -6466,6 +6676,68 @@
           }
         }
       });
+
+      $('waGenApiKeyBtn')?.addEventListener('click', async () => {
+        const name = ($('waNewApiKeyName')?.value || '').trim() || 'External App API';
+        try {
+          const out = await api('/api/admin/wa/api-keys', 'POST', { name }, pinHeaders);
+          showToast(`🔑 New API Key created for "${out.apiKey?.name || name}"!`);
+          await refreshWaDash();
+        } catch (err) { showToast(err.message); }
+      });
+
+      $('adminTabWhatsapp').querySelectorAll('.wa-copy-key-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const key = btn.dataset.key || '';
+          try {
+            await navigator.clipboard.writeText(key);
+            showToast('📋 API Key copied to clipboard!');
+          } catch (_) {
+            showToast(`Key: ${key}`);
+          }
+        });
+      });
+
+      $('adminTabWhatsapp').querySelectorAll('.wa-test-key-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const key = btn.dataset.key || '';
+          const phone = ($('waTestApiPhone')?.value || $('waSinglePhoneInput')?.value || appState.settings?.phone || '919054633908').trim();
+          btn.disabled = true;
+          btn.textContent = '⏳ Testing...';
+          try {
+            const resp = await fetch('/api/v1/whatsapp/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-wa-api-key': key },
+              body: JSON.stringify({
+                phone,
+                message: `⚡ Chatkaro API Test OK! (${new Date().toLocaleTimeString('en-IN')})`
+              })
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || 'API call failed');
+            showToast(`✅ API Call #${data.apiCalls || 1} Sent! Message ID: ${data.messageId || 'OK'}`);
+            await refreshWaDash();
+          } catch (err) {
+            showToast(`API Test Notice: ${err.message}`);
+            await refreshWaDash().catch(() => {});
+          } finally {
+            btn.disabled = false;
+            btn.textContent = '⚡ Test Send';
+          }
+        });
+      });
+
+      $('adminTabWhatsapp').querySelectorAll('.wa-del-key-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.dataset.id;
+          if (!id) return;
+          try {
+            await api(`/api/admin/wa/api-keys/${encodeURIComponent(id)}`, 'DELETE', null, pinHeaders);
+            showToast('🗑️ API Key revoked.');
+            await refreshWaDash();
+          } catch (err) { showToast(err.message); }
+        });
+      });
     }
 
     // 9. LIVE WEBSITE COLORS & SETTINGS TAB
@@ -6479,29 +6751,87 @@
           { label: 'Gemini AI Brain', value: s.hasGeminiKey ? 'Live' : 'Auto', pct: s.hasGeminiKey ? 100 : 75, sub: '24×7 Smart Chat' },
           { label: 'Cloud Gist Backup', value: s.hasCloudBackup ? 'Linked' : 'Local', pct: s.hasCloudBackup ? 100 : 40, sub: 'Restart-Proof DB' }
         ])}
-        <h3>🎨 Live Website Color Studio (Visible to All Visitors Instantly!)</h3>
+        <h3>🎨 Live Website Color Wheel Studio ("Gola")</h3>
         <div class="color-presets-grid">
           ${Object.entries(COLOR_PRESETS)
             .map(
               ([key, p]) => `
             <button type="button" class="preset-btn" data-preset="${key}">
               <span class="preset-swatch" style="background:${p.primary};"></span>
-              <span class="preset-swatch" style="background:${p.bg};"></span>
+              <span class="preset-swatch" style="background:${p.accent || p.bg};"></span>
               ${p.label}
             </button>`
             )
             .join('')}
         </div>
         <form id="admColorForm">
-          <div class="color-picker-grid">
-            <label class="color-field">Primary Color <input type="color" id="colPrimary" value="${bt.primary}" /></label>
-            <label class="color-field">Accent Glow <input type="color" id="colAccent" value="${bt.accent}" /></label>
-            <label class="color-field">Background <input type="color" id="colBg" value="${bt.bg}" /></label>
-            <label class="color-field">Card Surface <input type="color" id="colSurface" value="${bt.surface}" /></label>
-            <label class="color-field">Text Color <input type="color" id="colText" value="${bt.text}" /></label>
-            <label class="color-field">Visual FX &amp; Glow <input type="checkbox" id="colFx" ${bt.fxEnabled !== false ? 'checked' : ''} /></label>
+          <div class="color-wheel-studio">
+            <div class="color-wheel-roles">
+              <div class="small muted" style="font-weight:700;margin-bottom:4px;">1️⃣ Pick target part, then spin/tap Color Gola:</div>
+              <div class="wheel-role-list">
+                ${[
+                  ['colPrimary', '🎯 Primary Brand', bt.primary],
+                  ['colAccent', '✨ Accent Glow', bt.accent],
+                  ['colBg', '🖼️ Page Background', bt.bg],
+                  ['colSurface', '🃏 Card Surface', bt.surface],
+                  ['colText', '🔤 Text Color', bt.text]
+                ].map(([cid, lbl, val], rIdx) => `
+                  <div class="wheel-role-btn ${rIdx === 0 ? 'active' : ''}" data-target="${cid}">
+                    <span class="wheel-role-dot" style="background:${val};"></span>
+                    <div class="wheel-role-txt">
+                      <strong>${lbl}</strong>
+                      <small data-hex-for="${cid}">${escapeHtml(val)}</small>
+                    </div>
+                    <input type="color" id="${cid}" value="${val}" class="wheel-native-color" title="Custom picker" />
+                  </div>`).join('')}
+              </div>
+              <label class="color-fx-toggle">
+                <span>⚡ Visual FX &amp; Glow Effects</span>
+                <input type="checkbox" id="colFx" ${bt.fxEnabled !== false ? 'checked' : ''} />
+              </label>
+            </div>
+
+            <div class="color-wheel-center">
+              <div class="color-wheel-dial" id="colorWheelDial">
+                <canvas id="colorWheelCanvas" width="212" height="212" aria-label="Interactive Rainbow Color Wheel"></canvas>
+                <span id="colorWheelPin" class="color-wheel-pin"></span>
+              </div>
+              <div class="color-wheel-slider-row">
+                <span>🌑</span>
+                <input type="range" id="colorWheelLight" min="12" max="96" value="50" aria-label="Color brightness" />
+                <span>☀️</span>
+                <span id="colorWheelHexTag" class="wheel-hex-pill">${escapeHtml(bt.primary)}</span>
+              </div>
+              <div class="wheel-orbs-row" title="Quick Color Orbs">
+                ${['#0f5132','#ea580c','#2563eb','#7c3aed','#db2777','#dc2626','#16a34a','#0d9488','#f59e0b','#0f172a','#fffdf9','#ffffff'].map((hex) => `
+                  <button type="button" class="wheel-orb-btn" data-orb="${hex}" style="background:${hex};" aria-label="Set color ${hex}"></button>`).join('')}
+              </div>
+            </div>
+
+            <div class="color-wheel-preview-wrap">
+              <div class="small muted" style="font-weight:700;margin-bottom:6px;">3️⃣ Live Storefront Preview:</div>
+              <div id="colorWheelPreview" class="color-wheel-preview" style="background:${bt.bg};color:${bt.text};border-color:${bt.primary}33;">
+                <div class="cwp-head" style="background:${bt.primary};color:#ffffff;">
+                  <strong>🍽️ ${escapeHtml(s.restaurantName || 'Chatkaro Food Hub')}</strong>
+                  <span style="background:${bt.accent};color:#ffffff;">Pure Veg</span>
+                </div>
+                <div class="cwp-card" style="background:${bt.surface};color:${bt.text};">
+                  <div class="cwp-dish-row">
+                    <div>
+                      <strong>Special Masala Dosa</strong>
+                      <small style="opacity:0.75;display:block;">Crispy golden butter roast</small>
+                    </div>
+                    <strong style="color:${bt.primary};">₹120</strong>
+                  </div>
+                  <div class="cwp-btn-row">
+                    <span class="cwp-btn-add" style="border-color:${bt.primary};color:${bt.primary};">+ Add</span>
+                    <span class="cwp-btn-order" style="background:${bt.accent};color:#ffffff;">Order Now →</span>
+                  </div>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary" style="width:100%;margin-top:10px;">Apply Colors to Live Website →</button>
+            </div>
           </div>
-          <button type="submit" class="btn btn-primary">Apply Colors to Live Website →</button>
         </form>
         <hr style="border:none;border-top:1px dashed var(--border);margin:1.3rem 0;" />
         <h3>⚙️ Restaurant, Gateways (Razorpay &amp; PhonePe), Gemini AI &amp; Gmail Login</h3>
@@ -6663,10 +6993,165 @@
           <button type="submit" class="btn btn-outline">Update Owner PIN</button>
         </form>`;
 
+      const hslToHex = (h, s, l) => {
+        const sat = Math.max(0, Math.min(100, s)) / 100;
+        const lig = Math.max(0, Math.min(100, l)) / 100;
+        const a = sat * Math.min(lig, 1 - lig);
+        const f = (n) => {
+          const k = (n + h / 30) % 12;
+          const color = lig - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+          return Math.round(255 * color).toString(16).padStart(2, '0');
+        };
+        return `#${f(0)}${f(8)}${f(4)}`;
+      };
+      const hslToRgb = (h, s, l) => {
+        const sat = s / 100, lig = l / 100, a = sat * Math.min(lig, 1 - lig);
+        const f = (n) => {
+          const k = (n + h / 30) % 12;
+          return Math.round(255 * (lig - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)));
+        };
+        return [f(0), f(8), f(4)];
+      };
+      let activeWheelTarget = 'colPrimary';
+      let lastWheelHue = 152;
+      let lastWheelSat = 68;
+      const syncWheelPreview = () => {
+        const p = $('colPrimary')?.value || '#0f5132';
+        const a = $('colAccent')?.value || '#c2410c';
+        const bg = $('colBg')?.value || '#fffdf9';
+        const surf = $('colSurface')?.value || '#ffffff';
+        const txt = $('colText')?.value || '#0f172a';
+        ['colPrimary', 'colAccent', 'colBg', 'colSurface', 'colText'].forEach((cid) => {
+          const v = $(cid)?.value || '#000000';
+          const row = $('adminTabColors').querySelector(`.wheel-role-btn[data-target="${cid}"]`);
+          if (row) {
+            const dot = row.querySelector('.wheel-role-dot');
+            if (dot) dot.style.background = v;
+            const hx = row.querySelector(`[data-hex-for="${cid}"]`);
+            if (hx) hx.textContent = v;
+          }
+        });
+        if ($('colorWheelHexTag')) {
+          $('colorWheelHexTag').textContent = $(activeWheelTarget)?.value || p;
+          $('colorWheelHexTag').style.background = $(activeWheelTarget)?.value || p;
+        }
+        const prev = $('colorWheelPreview');
+        if (prev) {
+          prev.style.background = bg;
+          prev.style.color = txt;
+          const hd = prev.querySelector('.cwp-head');
+          if (hd) hd.style.background = p;
+          const badge = prev.querySelector('.cwp-head span');
+          if (badge) badge.style.background = a;
+          const card = prev.querySelector('.cwp-card');
+          if (card) { card.style.background = surf; card.style.color = txt; }
+          const pr = prev.querySelector('.cwp-dish-row > strong');
+          if (pr) pr.style.color = p;
+          const btnAdd = prev.querySelector('.cwp-btn-add');
+          if (btnAdd) { btnAdd.style.borderColor = p; btnAdd.style.color = p; }
+          const btnOrd = prev.querySelector('.cwp-btn-order');
+          if (btnOrd) btnOrd.style.background = a;
+        }
+      };
+      const drawColorWheelGola = () => {
+        const canvas = $('colorWheelCanvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width, h = canvas.height;
+        const cx = w / 2, cy = h / 2, rad = w / 2 - 2;
+        const lig = Number($('colorWheelLight')?.value || 50);
+        const img = ctx.createImageData(w, h);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const dx = x - cx, dy = y - cy;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const idx = (y * w + x) * 4;
+            if (dist <= rad) {
+              const sat = Math.min(100, (dist / rad) * 100);
+              const hue = (Math.atan2(dy, dx) * (180 / Math.PI) + 360) % 360;
+              const [r, g, b] = hslToRgb(hue, sat, lig);
+              img.data[idx] = r; img.data[idx + 1] = g; img.data[idx + 2] = b; img.data[idx + 3] = 255;
+            } else {
+              img.data[idx + 3] = 0;
+            }
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+      };
+      drawColorWheelGola();
+      syncWheelPreview();
+
+      const applyWheelCoord = (clientX, clientY) => {
+        const canvas = $('colorWheelCanvas');
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const cx = rect.width / 2, cy = rect.height / 2, rad = Math.max(10, rect.width / 2 - 4);
+        let dx = clientX - rect.left - cx;
+        let dy = clientY - rect.top - cy;
+        let dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > rad) { dx = (dx / dist) * rad; dy = (dy / dist) * rad; dist = rad; }
+        lastWheelHue = (Math.atan2(dy, dx) * (180 / Math.PI) + 360) % 360;
+        lastWheelSat = Math.round((dist / rad) * 100);
+        const lig = Number($('colorWheelLight')?.value || 50);
+        const hex = hslToHex(lastWheelHue, lastWheelSat, lig);
+        if ($(activeWheelTarget)) $(activeWheelTarget).value = hex;
+        if ($('colorWheelPin')) {
+          $('colorWheelPin').style.left = `${cx + dx}px`;
+          $('colorWheelPin').style.top = `${cy + dy}px`;
+          $('colorWheelPin').style.background = hex;
+        }
+        syncWheelPreview();
+      };
+
+      const cwCanvas = $('colorWheelCanvas');
+      if (cwCanvas) {
+        let dragging = false;
+        cwCanvas.addEventListener('pointerdown', (ev) => {
+          dragging = true;
+          cwCanvas.setPointerCapture?.(ev.pointerId);
+          applyWheelCoord(ev.clientX, ev.clientY);
+        });
+        cwCanvas.addEventListener('pointermove', (ev) => {
+          if (dragging) applyWheelCoord(ev.clientX, ev.clientY);
+        });
+        window.addEventListener('pointerup', () => { dragging = false; }, { once: false });
+      }
+      $('colorWheelLight')?.addEventListener('input', () => {
+        drawColorWheelGola();
+        const hex = hslToHex(lastWheelHue, lastWheelSat, Number($('colorWheelLight').value || 50));
+        if ($(activeWheelTarget)) $(activeWheelTarget).value = hex;
+        syncWheelPreview();
+      });
+      $('adminTabColors').querySelectorAll('.wheel-role-btn').forEach((row) => {
+        row.addEventListener('click', () => {
+          activeWheelTarget = row.dataset.target || 'colPrimary';
+          $('adminTabColors').querySelectorAll('.wheel-role-btn').forEach((r) => r.classList.toggle('active', r === row));
+          syncWheelPreview();
+        });
+      });
+      ['colPrimary', 'colAccent', 'colBg', 'colSurface', 'colText'].forEach((cid) => {
+        $(cid)?.addEventListener('input', syncWheelPreview);
+      });
+      $('adminTabColors').querySelectorAll('.wheel-orb-btn').forEach((orb) => {
+        orb.addEventListener('click', () => {
+          const hex = orb.dataset.orb;
+          if (hex && $(activeWheelTarget)) {
+            $(activeWheelTarget).value = hex;
+            syncWheelPreview();
+          }
+        });
+      });
+
       $('adminTabColors').querySelectorAll('.preset-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const p = COLOR_PRESETS[btn.dataset.preset];
           if (!p) return;
+          if ($('colPrimary')) $('colPrimary').value = p.primary;
+          if ($('colAccent')) $('colAccent').value = p.accent || p.primary;
+          if ($('colBg')) $('colBg').value = p.bg;
+          if ($('colSurface')) $('colSurface').value = p.surface;
+          if ($('colText')) $('colText').value = p.text;
+          syncWheelPreview();
           appState.userOverrideTheme = false;
           localStorage.removeItem('chatkaro_user_theme_override');
           await api('/api/admin/theme', 'POST', { brandTheme: { ...p, preset: btn.dataset.preset, fxEnabled: $('colFx').checked } }, pinHeaders);

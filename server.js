@@ -144,6 +144,7 @@ function createDefaultDb() {
       autoSendBills: true
     },
     waLogs: [],
+    waApiKeys: [],
     waSessionSnapshot: null,
     aiConversations: [],
     shopEvents: [],
@@ -316,6 +317,7 @@ function loadDb() {
         if (parsed.waSettings[k] === undefined) parsed.waSettings[k] = def.waSettings[k];
       });
       if (!Array.isArray(parsed.waLogs)) parsed.waLogs = [];
+      if (!Array.isArray(parsed.waApiKeys)) parsed.waApiKeys = [];
       if (!Array.isArray(parsed.aiConversations)) parsed.aiConversations = [];
       if (!Array.isArray(parsed.shopEvents)) parsed.shopEvents = [];
       if (!Array.isArray(parsed.adminLogins)) parsed.adminLogins = [];
@@ -3827,11 +3829,31 @@ const server = http.createServer(async (req, res) => {
           return { ...c, cancelCount: cs.cancelCount, codBlocked: cs.codBlocked, recentOrders };
         })
         .sort((a, b) => (b.ordersCount || 0) - (a.ordersCount || 0));
+      const logs = Array.isArray(db.waLogs) ? db.waLogs : [];
+      const apiKeys = Array.isArray(db.waApiKeys) ? db.waApiKeys : [];
+      const actSnap = getShopActivitySnapshot();
+      const aiConvs = Array.isArray(db.aiConversations) ? db.aiConversations : [];
+      const overviewSummary = {
+        waStatus: waGateway.status,
+        waPhone: waGateway.connectedPhone || '',
+        waSent: logs.filter((l) => l.status === 'sent').length,
+        waDelivered: logs.filter((l) => l.ackStatus === 'delivered' || l.ackStatus === 'read').length,
+        waFailed: logs.filter((l) => l.status === 'failed').length,
+        apiKeysCount: apiKeys.filter((k) => k.active !== false).length,
+        apiCallsTotal: apiKeys.reduce((s, k) => s + Number(k.callsCount || 0), 0),
+        apiMessagesSent: apiKeys.reduce((s, k) => s + Number(k.messagesSent || 0), 0),
+        aiChatsTotal: aiConvs.length,
+        aiOrdersConfirmed: aiConvs.filter((c) => Boolean(c.orderPlacedId)).length,
+        shopTapsTotal: actSnap.summary?.totalTaps || 0,
+        cartAddsTotal: actSnap.summary?.cartAdds || 0,
+        adminLoginsTotal: actSnap.summary?.adminLoginSuccess || 0
+      };
       return sendJson(res, 200, {
         sales: computeSalesAnalytics(),
         staffProfiles: Object.values(db.staffProfiles || {}),
         salaryPayouts: db.salaryPayouts || [],
-        customersFull
+        customersFull,
+        overviewSummary
       });
     }
 
@@ -4670,6 +4692,7 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
     if (pathname === '/api/admin/wa/status' && req.method === 'GET') {
       if (!requireAdmin(req, {})) return sendJson(res, 401, { error: 'Unauthorized.' });
       const logs = Array.isArray(db.waLogs) ? db.waLogs : [];
+      const apiKeys = Array.isArray(db.waApiKeys) ? db.waApiKeys : [];
       const stats = {
         totalSent: logs.filter((l) => l.status === 'sent').length,
         deliveredCount: logs.filter((l) => l.ackStatus === 'delivered' || l.ackStatus === 'read').length,
@@ -4682,15 +4705,78 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
         broadcastSent: logs.filter((l) => l.type === 'broadcast' && l.status === 'sent').length,
         billSent: logs.filter((l) => l.type === 'bill' && l.status === 'sent').length,
         customerAudienceCount: getAllCustomerPhones().length,
-        staffAudienceCount: getAllStaffPhones().length
+        staffAudienceCount: getAllStaffPhones().length,
+        apiKeysCount: apiKeys.filter((k) => k.active !== false).length,
+        apiCallsTotal: apiKeys.reduce((s, k) => s + Number(k.callsCount || 0), 0),
+        apiMessagesSent: apiKeys.reduce((s, k) => s + Number(k.messagesSent || 0), 0)
       };
       return sendJson(res, 200, {
         ok: true,
         gateway: waGateway.getPublicState(),
         waSettings: db.waSettings || {},
         stats,
+        apiKeys,
         logs: logs.slice(0, 120)
       });
+    }
+
+    if (pathname === '/api/admin/wa/api-keys' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      if (!Array.isArray(db.waApiKeys)) db.waApiKeys = [];
+      const name = String(body.name || 'External App API').trim().slice(0, 60);
+      const rec = {
+        id: 'wak-' + Date.now().toString(36),
+        name,
+        key: 'ck_wa_' + crypto.randomBytes(16).toString('hex'),
+        active: true,
+        callsCount: 0,
+        messagesSent: 0,
+        lastError: '',
+        lastUsedAt: null,
+        createdAt: Date.now()
+      };
+      db.waApiKeys.unshift(rec);
+      saveDb();
+      return sendJson(res, 200, { ok: true, apiKey: rec, apiKeys: db.waApiKeys });
+    }
+
+    if (pathname.startsWith('/api/admin/wa/api-keys/') && req.method === 'DELETE') {
+      const id = decodeURIComponent(pathname.split('/').pop() || '');
+      if (!requireAdmin(req, {})) return sendJson(res, 401, { error: 'Unauthorized.' });
+      if (!Array.isArray(db.waApiKeys)) db.waApiKeys = [];
+      db.waApiKeys = db.waApiKeys.filter((k) => k.id !== id);
+      saveDb();
+      return sendJson(res, 200, { ok: true, apiKeys: db.waApiKeys });
+    }
+
+    // Public Developer WhatsApp API Endpoint (Auth via x-wa-api-key or Authorization: Bearer <key>)
+    if (pathname === '/api/v1/whatsapp/send' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawAuth = String(req.headers['x-wa-api-key'] || req.headers.authorization || body.apiKey || '').replace(/^Bearer\s+/i, '').trim();
+      const keys = Array.isArray(db.waApiKeys) ? db.waApiKeys : [];
+      const matched = keys.find((k) => k.active !== false && k.key === rawAuth);
+      if (!matched) {
+        return sendJson(res, 401, { error: 'Invalid or missing WhatsApp API Key (x-wa-api-key / Authorization: Bearer).' });
+      }
+      const phone = normalizeWaPhone(body.phone || body.to || '');
+      const msg = String(body.message || body.text || '').trim();
+      if (!phone || !msg) {
+        return sendJson(res, 400, { error: 'Valid phone and message are required.' });
+      }
+      matched.callsCount = Number(matched.callsCount || 0) + 1;
+      matched.lastUsedAt = Date.now();
+      try {
+        const resSend = await waGateway.sendText(phone, msg, 'api', body.name || matched.name);
+        if (resSend?.ok) matched.messagesSent = Number(matched.messagesSent || 0) + 1;
+        else matched.lastError = resSend?.error || 'Send failed';
+        saveDb();
+        return sendJson(res, resSend?.ok ? 200 : 500, { ok: Boolean(resSend?.ok), messageId: resSend?.messageId || null, error: resSend?.error || null, apiCalls: matched.callsCount, messagesSent: matched.messagesSent });
+      } catch (err) {
+        matched.lastError = err.message;
+        saveDb();
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
     }
 
     if (pathname === '/api/admin/wa/connect' && req.method === 'POST') {
