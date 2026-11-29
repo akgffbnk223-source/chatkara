@@ -5498,12 +5498,12 @@
               <p class="muted small" style="margin:6px 0 0;">Webhook URL: <code>${window.location.origin}/api/openwa/webhook</code></p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-              <button type="button" class="btn btn-primary" id="waConnectQrBtn">📷 Connect / Generate QR</button>
+              <button type="button" class="btn btn-whatsapp" id="waConnectQrBtn">📷 Connect / Generate QR</button>
               <button type="button" class="btn btn-outline" id="waDisconnectBtn">🔌 Logout / Reset</button>
             </div>
             <div style="display:flex;gap:8px;margin-top:10px;">
               <input type="tel" id="waPairPhoneInput" placeholder="10-digit WhatsApp No. (Pairing Code)" style="flex:1;min-width:0;" />
-              <button type="button" class="btn btn-primary" id="waPairBtn" style="background:#0f172a;border-color:#0f172a;white-space:nowrap;">🔢 Pair Code</button>
+              <button type="button" class="btn btn-primary" id="waPairBtn" style="white-space:nowrap;">🔢 Pair Code</button>
             </div>
             ${gw.lastError ? `<p style="color:#dc2626;font-size:0.8rem;margin:8px 0 0;">⚠️ ${escapeHtml(gw.lastError)}</p>` : ''}
             ${gw.pairingCode ? `<div style="margin-top:10px;padding:12px;background:#fef3c7;border:2px dashed #f59e0b;border-radius:12px;text-align:center;"><small style="color:#92400e;font-weight:700;">WhatsApp → Linked Devices → Link with phone number me yeh code dalein:</small><div style="font-size:1.75rem;font-weight:900;letter-spacing:4px;color:#111;margin-top:4px;">${escapeHtml(gw.pairingCode)}</div></div>` : ''}
@@ -5526,7 +5526,7 @@
               <button type="button" class="btn btn-outline btn-xs wa-tpl-btn" data-tpl="🍲 *Aaj Ka Fresh Menu Live Hai!*\nGarma-garam Kaju Curry, Masala Dosa aur Punjabi Thali sirf aapke liye.\n👉 https://chatkara-28df.onrender.com">🍲 Weekend Menu</button>
             </div>
             <textarea id="waBroadcastMsg" rows="3" placeholder="Message type karein jo direct recipient ke WhatsApp par bhejna hai..." style="width:100%;margin-bottom:8px;"></textarea>
-            <button type="button" class="btn btn-primary" id="waBroadcastBtn" style="width:100%;">🚀 Send WhatsApp Message Now</button>
+            <button type="button" class="btn btn-whatsapp" id="waBroadcastBtn" style="width:100%;">🚀 Send WhatsApp Message Now</button>
             ${gw.broadcastProgress?.active ? `<p class="muted small" style="margin-top:6px;color:#15803d;">⏳ Sending Broadcast: ${gw.broadcastProgress.sent}/${gw.broadcastProgress.total} sent (${gw.broadcastProgress.failed} failed)...</p>` : ''}
           </div>
         </div>
@@ -5535,7 +5535,7 @@
         <div class="acru-card ${waSub === 'all' || waSub === 'automations' ? '' : 'hidden'}" style="margin-top:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <h4 style="margin:0;">⚙️ 3. Smart WhatsApp Automations &amp; AI Chat</h4>
-            <button type="button" class="btn btn-primary btn-sm" id="waSaveSettingsBtn" style="background:#0f172a;border-color:#0f172a;">💾 Save Settings</button>
+            <button type="button" class="btn btn-primary btn-sm" id="waSaveSettingsBtn">💾 Save Settings</button>
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px;">
             <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;cursor:pointer;">
@@ -5570,8 +5570,8 @@
                 ['otp', 'OTP Logins'],
                 ['bill', 'Bills'],
                 ['failed', 'Failed']
-              ].map(([k, lbl]) => `<button type="button" class="btn ${waFilter === k ? 'btn-primary' : 'btn-outline'} wa-log-filter-btn" data-wf="${k}" style="font-size:0.75rem;padding:4px 9px;">${lbl}</button>`).join('')}
-              <button type="button" class="btn btn-outline" id="waRefreshDashBtn" style="font-size:0.75rem;padding:4px 9px;">🔄 Refresh</button>
+              ].map(([k, lbl]) => `<button type="button" class="btn ${waFilter === k ? 'btn-primary' : 'btn-outline'} btn-xs wa-log-filter-btn" data-wf="${k}">${lbl}</button>`).join('')}
+              <button type="button" class="btn btn-outline btn-xs" id="waRefreshDashBtn">🔄 Refresh</button>
             </div>
           </div>
           <div style="overflow-x:auto;">
