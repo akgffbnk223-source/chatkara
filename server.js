@@ -146,6 +146,8 @@ function createDefaultDb() {
     waLogs: [],
     waSessionSnapshot: null,
     aiConversations: [],
+    shopEvents: [],
+    adminLogins: [],
     reviews: [
       {
         id: 'rev-1',
@@ -315,6 +317,8 @@ function loadDb() {
       });
       if (!Array.isArray(parsed.waLogs)) parsed.waLogs = [];
       if (!Array.isArray(parsed.aiConversations)) parsed.aiConversations = [];
+      if (!Array.isArray(parsed.shopEvents)) parsed.shopEvents = [];
+      if (!Array.isArray(parsed.adminLogins)) parsed.adminLogins = [];
       if (Array.isArray(parsed.tables)) {
         const defTMap = new Map(def.tables.map((t) => [t.id, t]));
         parsed.tables = parsed.tables.map((t) => ({
@@ -1788,18 +1792,117 @@ async function refreshDailyAiCampaign(force = false) {
   return db.dailyAiAd;
 }
 
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function parseDeviceLabel(ua = '') {
+  const s = String(ua || '');
+  if (/android/i.test(s)) return '📱 Android Phone';
+  if (/iphone|ipad|ipod/i.test(s)) return '📱 iPhone / iOS';
+  if (/windows/i.test(s)) return '💻 Windows PC';
+  if (/macintosh|mac os/i.test(s)) return '💻 Mac';
+  if (/linux/i.test(s)) return '💻 Linux';
+  return '🌐 Browser';
+}
+
+let shopEventSaveTimer = null;
+function recordShopEvent(evt = {}) {
+  if (!Array.isArray(db.shopEvents)) db.shopEvents = [];
+  const item = {
+    id: `ev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    at: Date.now(),
+    eventType: String(evt.eventType || 'tap').slice(0, 40),
+    dishId: String(evt.dishId || '').slice(0, 60),
+    dishName: String(evt.dishName || '').slice(0, 80),
+    price: Number(evt.price || 0) || 0,
+    category: String(evt.category || '').slice(0, 40),
+    userName: String(evt.userName || 'Visitor').slice(0, 60),
+    userEmail: String(evt.userEmail || '').slice(0, 90),
+    userPhone: String(evt.userPhone || '').replace(/\D/g, '').slice(-10),
+    device: String(evt.device || 'Browser').slice(0, 40),
+    ip: String(evt.ip || '').slice(0, 45),
+    meta: String(evt.meta || '').slice(0, 120)
+  };
+  db.shopEvents.unshift(item);
+  if (db.shopEvents.length > 350) db.shopEvents.length = 350;
+  if (!shopEventSaveTimer) {
+    shopEventSaveTimer = setTimeout(() => {
+      shopEventSaveTimer = null;
+      saveDb();
+    }, 1500);
+  }
+  return item;
+}
+
+function recordAdminLogin(entry = {}) {
+  if (!Array.isArray(db.adminLogins)) db.adminLogins = [];
+  const rec = {
+    id: `adm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    at: Date.now(),
+    status: entry.status === 'failed' ? 'failed' : 'success',
+    ip: String(entry.ip || 'unknown').slice(0, 45),
+    device: String(entry.device || 'Browser').slice(0, 40),
+    actorName: String(entry.actorName || 'Owner').slice(0, 60),
+    actorEmail: String(entry.actorEmail || '').slice(0, 90),
+    actorPhone: String(entry.actorPhone || '').replace(/\D/g, '').slice(-10),
+    userAgent: String(entry.userAgent || '').slice(0, 140)
+  };
+  db.adminLogins.unshift(rec);
+  if (db.adminLogins.length > 150) db.adminLogins.length = 150;
+  saveDb();
+  return rec;
+}
+
+function getShopActivitySnapshot() {
+  const events = Array.isArray(db.shopEvents) ? db.shopEvents : [];
+  const logins = Array.isArray(db.adminLogins) ? db.adminLogins : [];
+  const dishTally = new Map();
+  for (const ev of events) {
+    if (!ev.dishName) continue;
+    const prev = dishTally.get(ev.dishName) || { dishId: ev.dishId, dishName: ev.dishName, taps: 0, cartAdds: 0, orderTaps: 0, views: 0 };
+    prev.taps += 1;
+    if (ev.eventType === 'add_to_cart') prev.cartAdds += 1;
+    else if (ev.eventType === 'order_now_tap' || ev.eventType === 'checkout_tap') prev.orderTaps += 1;
+    else prev.views += 1;
+    dishTally.set(ev.dishName, prev);
+  }
+  const topTappedDishes = Array.from(dishTally.values()).sort((a, b) => b.taps - a.taps).slice(0, 12);
+  const summary = {
+    totalTaps: events.length,
+    dishViews: events.filter((e) => e.eventType === 'dish_view').length,
+    cartAdds: events.filter((e) => e.eventType === 'add_to_cart').length,
+    orderTaps: events.filter((e) => e.eventType === 'order_now_tap' || e.eventType === 'checkout_tap').length,
+    adminLoginSuccess: logins.filter((l) => l.status === 'success').length,
+    adminLoginFailed: logins.filter((l) => l.status === 'failed').length
+  };
+  return { shopEvents: events.slice(0, 120), adminLogins: logins.slice(0, 60), topTappedDishes, summary };
+}
+
 function buildAiSystemContext(customerPerk = null) {
   const availableItems = db.menu.filter((m) => m.available !== false);
   const soldOutItems = db.menu.filter((m) => m.available === false);
   const freeTables = db.tables.filter((t) => t.status === 'available').map((t) => `${t.label} (${t.seats} seats)`);
   const busyTables = db.tables.filter((t) => t.status === 'occupied').map((t) => `${t.label} (${t.occupantName})`);
+  const actSnap = getShopActivitySnapshot();
+  const trendingText = actSnap.topTappedDishes.slice(0, 5).map((d) => `${d.dishName} (${d.taps} taps)`).join(', ');
+  const custEmail = String(customerPerk?.customerEmail || '').toLowerCase();
+  const custPhone10 = String(customerPerk?.customerPhone || '').replace(/\D/g, '').slice(-10);
+  const recentCustEvents = (Array.isArray(db.shopEvents) ? db.shopEvents : [])
+    .filter((ev) => (custEmail && ev.userEmail?.toLowerCase() === custEmail) || (custPhone10 && ev.userPhone === custPhone10) || (!custEmail && !custPhone10))
+    .slice(0, 6)
+    .map((ev) => `${ev.eventType}:${ev.dishName || ev.meta || ev.category}`)
+    .filter(Boolean);
   const perkLines = customerPerk
     ? [
         `- CURRENT CUSTOMER LOYALTY & RECOMMENDATIONS:`,
         `  * Name: ${customerPerk.customerName} | Past Orders: ${customerPerk.ordersCount} | Total Shopping: ₹${customerPerk.totalSpent}`,
         `  * Active Shopping Tier: ${customerPerk.tier} — GIVE THEM PERSONAL PROMO CODE "${customerPerk.promoCode}" for ${customerPerk.discountPct}% OFF!${customerPerk.nextTarget > 0 ? ` (₹${customerPerk.nextTarget} more shopping unlocks ${customerPerk.nextTier})` : ' (Max Royal VIP unlocked!)'}`,
-        `  * Suggest "Aaj Ye Try Karein": ${customerPerk.tryToday.map((d) => `${d.name} (₹${d.price}${d.discountPct ? `, ${d.discountPct}% OFF` : ''})`).join(', ')}`
-      ]
+        `  * Suggest "Aaj Ye Try Karein": ${customerPerk.tryToday.map((d) => `${d.name} (₹${d.price}${d.discountPct ? `, ${d.discountPct}% OFF` : ''})`).join(', ')}`,
+        recentCustEvents.length ? `  * Recent Shop Taps/Views by Customer: ${recentCustEvents.join(' | ')}` : ''
+      ].filter(Boolean)
     : [];
 
   return [
@@ -1812,6 +1915,8 @@ function buildAiSystemContext(customerPerk = null) {
     `- Phone / WhatsApp: +${db.settings.phone} | Instagram: @${db.settings.instagramHandle || 'chatkaro_the_food_hub'}`,
     `- Rating: ${db.settings.rating}★ (${db.settings.reviewCount} reviews) | Price: ${db.settings.priceRange}`,
     `- Today's Deal: ${db.settings.dailyDeal || 'Use WELCOME5 for 5% OFF'}`,
+    trendingText ? `- LIVE TRENDING TAPS ON SHOP RIGHT NOW: ${trendingText}` : '',
+    `- Live Activity Summary: ${actSnap.summary.totalTaps} shop taps (${actSnap.summary.cartAdds} cart adds), ${actSnap.summary.adminLoginSuccess} owner logins logged.`,
     ...perkLines,
     `- Live Tables Available: ${freeTables.length ? freeTables.join(', ') : 'All tables currently busy'}`,
     `- Currently Occupied Tables: ${busyTables.length ? busyTables.join(', ') : 'None'}`,
@@ -3619,9 +3724,22 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    // Track Customer / Visitor Tap Activity across the Shop
+    if (pathname === '/api/analytics/event' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const saved = recordShopEvent({
+        ...body,
+        ip: getClientIp(req),
+        device: body.device || parseDeviceLabel(req.headers['user-agent'])
+      });
+      return sendJson(res, 200, { ok: true, id: saved.id });
+    }
+
     // ================= ADMIN SECURITY & ANALYTICS =================
     if (pathname === '/api/admin/verify' && req.method === 'POST') {
-      const ip = req.socket.remoteAddress || 'local';
+      const ip = getClientIp(req);
+      const ua = req.headers['user-agent'] || '';
+      const device = parseDeviceLabel(ua);
       const attempt = pinAttempts.get(ip) || { count: 0, lockedUntil: 0 };
       if (Date.now() < attempt.lockedUntil) {
         const secs = Math.ceil((attempt.lockedUntil - Date.now()) / 1000);
@@ -3635,9 +3753,27 @@ const server = http.createServer(async (req, res) => {
           attempt.count = 0;
         }
         pinAttempts.set(ip, attempt);
+        recordAdminLogin({
+          status: 'failed',
+          ip,
+          device: body.deviceInfo || device,
+          actorName: body.actorName || 'Unknown Attempt',
+          actorEmail: body.actorEmail || '',
+          actorPhone: body.actorPhone || '',
+          userAgent: ua
+        });
         return sendJson(res, 401, { error: 'Wrong Owner PIN! Access denied.' });
       }
       pinAttempts.delete(ip);
+      recordAdminLogin({
+        status: 'success',
+        ip,
+        device: body.deviceInfo || device,
+        actorName: body.actorName || db.settings.ownerName || 'Owner',
+        actorEmail: body.actorEmail || '',
+        actorPhone: body.actorPhone || '',
+        userAgent: ua
+      });
       const token = crypto.randomBytes(24).toString('hex');
       adminTokens.add(token);
       return sendJson(res, 200, {
@@ -3646,6 +3782,11 @@ const server = http.createServer(async (req, res) => {
         settings: { ...db.settings, adminPin: undefined },
         sales: computeSalesAnalytics()
       });
+    }
+
+    if (pathname === '/api/admin/activity' && req.method === 'GET') {
+      if (!requireAdmin(req, {})) return sendJson(res, 401, { error: 'Unauthorized.' });
+      return sendJson(res, 200, getShopActivitySnapshot());
     }
 
     if (pathname === '/api/admin/logout' && req.method === 'POST') {

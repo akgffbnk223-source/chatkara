@@ -64,6 +64,45 @@
   </header>
 
   <main>
+    <!-- Amazon-Style Mobile Storefront Top Bar & Category Scroller (Phones <= 760px) -->
+    <div class="mob-amz-wrap" id="mobAmzWrap">
+      <form class="mob-amz-search-row" id="mobAmzSearchForm" role="search">
+        <span>🔍</span>
+        <input type="search" id="mobAmzSearchInput" placeholder="Search Chatkaro dishes, dosa, kaju..." aria-label="Search dishes on mobile" />
+        <button type="submit" class="mob-amz-search-go">Go</button>
+      </form>
+      <div class="mob-amz-loc-bar">
+        <span>📍 Deliver to <strong>Talala 362150</strong> • 100% Pure Veg Kitchen</span>
+        <a href="#live-hub" class="mob-amz-loc-link">Tables →</a>
+      </div>
+      <div class="mob-amz-cat-strip" id="mobAmzCatStrip" aria-label="Shop Categories">
+        <button type="button" class="mob-amz-cat-item active" data-amz-cat="all">
+          <img src="assets/veg-angara.jpg" alt="" /><span>All</span>
+        </button>
+        <button type="button" class="mob-amz-cat-item" data-amz-cat="south-indian">
+          <img src="assets/dosa-platter.jpg" alt="" /><span>Dosas</span>
+        </button>
+        <button type="button" class="mob-amz-cat-item" data-amz-cat="kaju-prep">
+          <img src="assets/kaju-curry.jpg" alt="" /><span>Kaju</span>
+        </button>
+        <button type="button" class="mob-amz-cat-item" data-amz-cat="cheese-prep">
+          <img src="assets/cheese-anguri.jpg" alt="" /><span>Cheese</span>
+        </button>
+        <button type="button" class="mob-amz-cat-item" data-amz-cat="veg-prep">
+          <img src="assets/veg-kadai.jpg" alt="" /><span>Veg</span>
+        </button>
+        <button type="button" class="mob-amz-cat-item" data-amz-cat="chinese">
+          <img src="assets/veg-hakka-noodles.jpg" alt="" /><span>Chinese</span>
+        </button>
+        <button type="button" class="mob-amz-cat-item" data-amz-cat="tandoor">
+          <img src="assets/laccha-paratha.jpg" alt="" /><span>Tandoor</span>
+        </button>
+        <button type="button" class="mob-amz-cat-item" data-amz-cat="beverages">
+          <img src="assets/cold-coffee.jpg" alt="" /><span>Drinks</span>
+        </button>
+      </div>
+    </div>
+
     <!-- Hero Section: Modern Shop Bento Mosaic -->
     <section class="hero shop-hero" id="home">
       <canvas id="heroFxCanvas" class="hero-fx-canvas" aria-hidden="true"></canvas>
@@ -1015,6 +1054,7 @@
           <button type="button" class="mob-adm-chip" data-atab="menu">🍽️ Menu</button>
           <button type="button" class="mob-adm-chip" data-atab="whatsapp">📲 OpenWA</button>
           <button type="button" class="mob-adm-chip" data-atab="ai">🤖 AI Chats</button>
+          <button type="button" class="mob-adm-chip" data-atab="activity">🕵️ Activity &amp; Logins</button>
           <button type="button" class="mob-adm-chip" data-atab="tables">🪑 Tables</button>
           <button type="button" class="mob-adm-chip" data-atab="staff">🏆 Staff</button>
           <button type="button" class="mob-adm-chip" data-atab="ads">🎬 Ads</button>
@@ -1070,6 +1110,10 @@
             <button type="button" class="acru-nav-item" data-atab="ai">
               <span class="acru-nav-ico">🤖</span>
               <span class="acru-nav-lbl">AI Chats &amp; Perks</span>
+            </button>
+            <button type="button" class="acru-nav-item" data-atab="activity">
+              <span class="acru-nav-ico">🕵️</span>
+              <span class="acru-nav-lbl">Activity &amp; Logins</span>
             </button>
             <button type="button" class="acru-nav-item" data-atab="staff">
               <span class="acru-nav-ico">🏆</span>
@@ -1141,6 +1185,7 @@
             <div id="adminTabApps" class="admin-tab-pane hidden"></div>
             <div id="adminTabStaff" class="admin-tab-pane hidden"></div>
             <div id="adminTabAi" class="admin-tab-pane hidden"></div>
+            <div id="adminTabActivity" class="admin-tab-pane hidden"></div>
             <div id="adminTabWhatsapp" class="admin-tab-pane hidden"></div>
             <div id="adminTabColors" class="admin-tab-pane hidden"></div>
           </div>
@@ -1151,7 +1196,7 @@
             <button type="button" class="mob-adm-nav-btn" data-atab="orders"><span>📋</span><small>Orders</small></button>
             <button type="button" class="mob-adm-nav-btn" data-atab="menu"><span>🍽️</span><small>Menu</small></button>
             <button type="button" class="mob-adm-nav-btn" data-atab="whatsapp"><span>📲</span><small>OpenWA</small></button>
-            <button type="button" class="mob-adm-nav-btn" data-atab="ai"><span>🤖</span><small>AI</small></button>
+            <button type="button" class="mob-adm-nav-btn" data-atab="activity"><span>🕵️</span><small>Activity</small></button>
           </nav>
         </div>
       </div>

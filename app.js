@@ -1591,6 +1591,33 @@
       })
       .filter(Boolean);
   }
+  let trackSearchTimer = null;
+  function trackShopEvent(eventType, info = {}) {
+    if (!isHttp) return;
+    try {
+      const u = appState.user || {};
+      const isMob = window.innerWidth <= 760 || /android|iphone|ipad/i.test(navigator.userAgent);
+      const payload = {
+        eventType,
+        dishId: info.dishId || '',
+        dishName: info.dishName || '',
+        price: Number(info.price || 0) || 0,
+        category: info.category || '',
+        userName: u.name || 'Visitor',
+        userEmail: u.email || '',
+        userPhone: u.phone || '',
+        device: isMob ? '📱 Mobile' : '💻 Desktop',
+        meta: info.meta || ''
+      };
+      fetch('/api/analytics/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true
+      }).catch(() => {});
+    } catch {}
+  }
+
   function updateQty(id, delta) {
     const dish = appState.menu.find((m) => m.id === id);
     if (delta > 0 && dish && dish.available === false) return showToast('Sorry, this dish is Sold Out.');
@@ -1600,7 +1627,10 @@
     saveCart();
     renderMenu();
     renderCart();
-    if (delta > 0 && dish) showToast(`Added ${dish.name}`);
+    if (delta > 0 && dish) {
+      showToast(`Added ${dish.name}`);
+      trackShopEvent('add_to_cart', { dishId: dish.id, dishName: dish.name, price: dish.price, category: dish.category, meta: `qty:${next}` });
+    }
   }
   function getLocalAiTierInfo() {
     const spent = Number(appState.user?.totalSpent || 0);
@@ -1992,6 +2022,7 @@
   function openDishDetailModal(dishId) {
     const dish = appState.menu.find((m) => m.id === dishId);
     if (!dish) return;
+    trackShopEvent('dish_view', { dishId: dish.id, dishName: dish.name, price: dish.price, category: dish.category });
     activeDetailDishId = dish.id;
     detailModalQty = 1;
     const { price, pct, mrp, save } = getDishPricing(dish);
@@ -2356,6 +2387,7 @@
     renderCart();
     $('cartBackdrop').classList.remove('hidden');
     $('cartDrawer').classList.remove('hidden');
+    trackShopEvent('cart_open', { meta: `items:${getCartItems().length}` });
   }
   function closeCart() {
     $('cartBackdrop').classList.add('hidden');
@@ -3528,11 +3560,16 @@
   async function refreshSalesAndRenderAdmin() {
     if (!appState.adminToken) return;
     try {
-      const res = await api('/api/admin/sales', 'GET', null, { 'X-Admin-Token': appState.adminToken });
+      const headers = { 'X-Admin-Token': appState.adminToken };
+      const [res, actRes] = await Promise.all([
+        api('/api/admin/sales', 'GET', null, headers),
+        api('/api/admin/activity', 'GET', null, headers).catch(() => null)
+      ]);
       appState.salesData = res.sales;
       appState.adminStaffProfiles = Array.isArray(res.staffProfiles) ? res.staffProfiles : [];
       appState.adminSalaryPayouts = Array.isArray(res.salaryPayouts) ? res.salaryPayouts : [];
       appState.adminCustomersFull = Array.isArray(res.customersFull) ? res.customersFull : [];
+      if (actRes) appState.adminActivity = actRes;
     } catch (err) {
       if (String(err.message).toLowerCase().includes('unauth')) {
         lockAdminPanel();
@@ -3548,6 +3585,7 @@
     }
     appState.adminToken = '';
     sessionStorage.removeItem('chatkaro_admin_token');
+    $('adminModal')?.classList.remove('admin-unlocked');
     $('adminLockScreen').classList.remove('hidden');
     $('adminDashboard').classList.add('hidden');
     $('lockAdminBtn').classList.add('hidden');
@@ -3558,11 +3596,13 @@
     $('adminModal').classList.remove('hidden');
     document.body.classList.add('admin-open');
     if (appState.adminToken) {
+      $('adminModal').classList.add('admin-unlocked');
       $('adminLockScreen').classList.add('hidden');
       $('adminDashboard').classList.remove('hidden');
       $('lockAdminBtn').classList.remove('hidden');
       refreshSalesAndRenderAdmin();
     } else {
+      $('adminModal').classList.remove('admin-unlocked');
       $('adminLockScreen').classList.remove('hidden');
       $('adminDashboard').classList.add('hidden');
       $('lockAdminBtn').classList.add('hidden');
@@ -3580,17 +3620,25 @@
   $('adminPinForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const pin = $('adminPinInput').value.trim();
+    const isMob = window.innerWidth <= 760 || /android|iphone|ipad/i.test(navigator.userAgent);
     try {
-      const res = await api('/api/admin/verify', 'POST', { adminPin: pin });
+      const res = await api('/api/admin/verify', 'POST', {
+        adminPin: pin,
+        actorName: appState.user?.name || 'Owner / Staff',
+        actorEmail: appState.user?.email || '',
+        actorPhone: appState.user?.phone || '',
+        deviceInfo: isMob ? '📱 Mobile Phone' : '💻 Desktop PC'
+      });
       appState.adminToken = res.adminToken;
       appState.adminFullSettings = res.settings;
       appState.salesData = res.sales;
       sessionStorage.setItem('chatkaro_admin_token', res.adminToken);
       $('adminPinInput').value = '';
+      $('adminModal').classList.add('admin-unlocked');
       $('adminLockScreen').classList.add('hidden');
       $('adminDashboard').classList.remove('hidden');
       $('lockAdminBtn').classList.remove('hidden');
-      renderAdminDashboard();
+      refreshSalesAndRenderAdmin();
       showToast('Admin Control Center unlocked!');
     } catch (err) {
       showToast(err.message);
@@ -3606,6 +3654,7 @@
     chat: 'Customer Care',
     whatsapp: 'OpenWA WhatsApp',
     ai: 'AI Chats & Perks',
+    activity: 'Activity & Logins',
     staff: 'Staff & Ranks',
     apps: 'Apps & APKs',
     photos: 'Maps Photos',
@@ -3766,7 +3815,7 @@
         <small>Served: ${sales.servedOrdersCount} • Menu: ${appState.menu.length}</small>
       </div>`;
 
-    ['Sales', 'Orders', 'Menu', 'Ads', 'Tables', 'Photos', 'Reviews', 'Chat', 'Apps', 'Staff', 'Ai', 'Whatsapp', 'Colors'].forEach((name) => {
+    ['Sales', 'Orders', 'Menu', 'Ads', 'Tables', 'Photos', 'Reviews', 'Chat', 'Apps', 'Staff', 'Ai', 'Activity', 'Whatsapp', 'Colors'].forEach((name) => {
       $('adminTab' + name)?.classList.toggle('hidden', activeAdminTab !== name.toLowerCase());
     });
 
@@ -3850,13 +3899,131 @@
       const multiRingColors = ['#4f46e5', '#f97316', '#ec4899', '#10b981', '#0ea5e9'];
       const activeOrdersCount = realOrders.filter((o) => o.status !== 'served' && o.status !== 'cancelled').length;
 
+      const salesDashStyle = appState.salesDashStyle || 'bento'; // bento | willow
+      const actSnap = appState.adminActivity || { shopEvents: [], adminLogins: [], topTappedDishes: [], summary: {} };
+      const actSum = actSnap.summary || {};
+      const willowHtml = `
+        <div class="willow-wrap">
+          <div class="willow-4row">
+            <div class="willow-kpi-card hero-mag">
+              <span class="willow-ico">💜</span>
+              <div><strong>${Number(actSum.totalTaps || 0)}+</strong><small>Shop Taps &amp; Views</small></div>
+            </div>
+            <div class="willow-kpi-card">
+              <span class="willow-ico soft">🍽️</span>
+              <div><strong>${appState.menu.length}+</strong><small>Active Menu Items</small></div>
+            </div>
+            <div class="willow-kpi-card">
+              <span class="willow-ico org">🛍️</span>
+              <div><strong>${realOrders.length}+</strong><small>Verified Orders</small></div>
+            </div>
+            <div class="willow-kpi-card">
+              <span class="willow-ico soft">🔐</span>
+              <div><strong>${Number(actSum.adminLoginSuccess || 0)}+</strong><small>Admin Logins</small></div>
+            </div>
+          </div>
+
+          <div class="willow-mid-row">
+            <div class="acru-card">
+              <div class="acru-card-head">
+                <div>
+                  <div class="acru-card-title">Overall Sales</div>
+                  <div style="font-size:1.15rem;font-weight:800;color:#0f172a;margin-top:2px;">Total Revenue : ₹${sales.totalRevenue.toLocaleString('en-IN')}</div>
+                  <div class="willow-legend-inline">
+                    <span><i style="background:#d946ef"></i>Revenue ₹</span>
+                    <span><i style="background:#f0abfc"></i>Orders Count</span>
+                  </div>
+                </div>
+                <span class="willow-range-pill">7-Day Live</span>
+              </div>
+              <div class="willow-paired-chart">
+                ${dayBuckets.map((b) => {
+                  const h1 = b.rev > 0 ? Math.max(16, Math.round((b.rev / maxDayRev) * 100)) : 12;
+                  const h2 = b.count > 0 ? Math.min(100, Math.max(16, b.count * 22)) : 10;
+                  return `
+                    <div class="willow-pair-col" title="${b.label}: ₹${b.rev} (${b.count} orders)">
+                      <div class="willow-pair-bars">
+                        <span class="bar-a" style="height:${h1}%"></span>
+                        <span class="bar-b" style="height:${h2}%"></span>
+                      </div>
+                      <small>${b.isToday ? 'Today' : b.label}</small>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="acru-card">
+              <div class="acru-card-head">
+                <div>
+                  <div class="acru-card-title">Earning Reports</div>
+                  <div class="acru-card-sub">Online vs Parcel vs Dine-In</div>
+                </div>
+              </div>
+              <div class="willow-donut-box">
+                <svg viewBox="0 0 130 130" class="willow-donut-svg" aria-hidden="true">
+                  <circle cx="65" cy="65" r="46" fill="none" stroke="#fae8ff" stroke-width="18" />
+                  <circle cx="65" cy="65" r="46" fill="none" stroke="#d946ef" stroke-width="18" stroke-dasharray="${Math.round((Math.max(15, onlineSharePct) * 289) / 100)} 289" transform="rotate(-90 65 65)" />
+                  <circle cx="65" cy="65" r="46" fill="none" stroke="#c026d3" stroke-width="18" stroke-dasharray="${Math.round((Math.max(12, parcelSharePct) * 289) / 100)} 289" stroke-dashoffset="-${Math.round((Math.max(15, onlineSharePct) * 289) / 100)}" transform="rotate(-90 65 65)" />
+                  <text x="65" y="63" text-anchor="middle" font-size="20" font-weight="800" fill="#2563eb">${healthPct}%</text>
+                  <text x="65" y="79" text-anchor="middle" font-size="9.5" font-weight="700" fill="#64748b">Served Share</text>
+                </svg>
+                <div class="willow-donut-leg">
+                  <span><i style="background:#f5d0fe"></i>Dine-In</span>
+                  <span><i style="background:#e879f9"></i>Online</span>
+                  <span><i style="background:#c026d3"></i>Parcel</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="willow-bot-row">
+            <div class="acru-card">
+              <div class="acru-card-head">
+                <div class="acru-card-title">Latest Transactions</div>
+                <button type="button" class="btn btn-outline btn-xs" data-jump="orders">All Orders →</button>
+              </div>
+              <div style="overflow-x:auto;">
+                <table class="willow-table">
+                  <thead><tr><th>Code</th><th>Dish / Guest</th><th>Date</th><th>Items</th><th>Total Amount</th></tr></thead>
+                  <tbody>
+                    ${realOrders.length ? realOrders.slice(0, 5).map((o) => `
+                      <tr>
+                        <td><span class="willow-code-pill">#${escapeHtml(String(o.id).slice(-6))}</span></td>
+                        <td><strong>${escapeHtml((o.items?.[0]?.name || o.customerName || 'Order'))}</strong></td>
+                        <td>${new Date(o.createdAt || Date.now()).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</td>
+                        <td style="color:#a21caf;font-weight:700;">${(o.items || []).reduce((s, i) => s + (i.qty || 1), 0)}</td>
+                        <td><strong>₹${o.total}</strong></td>
+                      </tr>`).join('') : `<tr><td colspan="5" class="muted">No orders yet.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="acru-card">
+              <div class="acru-card-head">
+                <div class="acru-card-title">Live Reviews &amp; Shop Taps</div>
+                <button type="button" class="btn btn-outline btn-xs" data-jump="activity">Activity →</button>
+              </div>
+              <div class="willow-comments-list">
+                ${(actSnap.shopEvents || []).slice(0, 4).map((ev) => `
+                  <div class="willow-cmt-row">
+                    <span class="willow-cmt-av">${escapeHtml((ev.userName || 'V')[0].toUpperCase())}</span>
+                    <div style="flex:1;min-width:0;">
+                      <strong>${escapeHtml(ev.userName || 'Visitor')}</strong>
+                      <small>${escapeHtml(ev.eventType.replace(/_/g, ' '))} • ${escapeHtml(ev.dishName || ev.category || 'Shop')}</small>
+                    </div>
+                    <span class="willow-cmt-tag">${escapeHtml(ev.device || 'Web')}</span>
+                  </div>`).join('') || '<div class="muted small">Tap any card on shop to see live visitor taps here.</div>'}
+              </div>
+            </div>
+          </div>
+        </div>`;
+
       $('adminTabSales').innerHTML = `
-        <!-- MOBILE FINTECH ADMIN HOME (Visible on Phone <= 780px) -->
+        <!-- MOBILE FINTECH ADMIN HOME (Visible on Phone <= 780px — Swipeable Left/Right Cards!) -->
         <div class="mob-adm-home">
-          <div class="mob-balance-wrap">
-            <div class="mob-peek-left" aria-hidden="true"></div>
-            <div class="mob-peek-right" aria-hidden="true"></div>
-            <div class="mob-balance-card">
+          <div class="mob-balance-carousel" id="mobBalCarousel">
+            <div class="mob-balance-card purple-card">
               <div class="mob-bal-top">
                 <span>Live Shop Balance</span>
                 <span class="mob-bal-chip">${sales.validOrdersCount} Orders</span>
@@ -3865,11 +4032,41 @@
               <div class="mob-bal-sub">Today: ₹${sales.todayRevenue.toLocaleString('en-IN')} • Online Paid: ₹${payS.onlinePaidRevenue.toLocaleString('en-IN')}</div>
               <div class="mob-bal-foot">
                 <span>5282 &nbsp; 3000 &nbsp; 1445 &nbsp; 3908</span>
-                <span>${occupiedTables}/${appState.tables.length} Tables</span>
+                <span>Swipe ← →</span>
+              </div>
+            </div>
+
+            <div class="mob-balance-card blue-card">
+              <div class="mob-bal-top">
+                <span>Parcels &amp; Dine-In</span>
+                <span class="mob-bal-chip">${occupiedTables}/${appState.tables.length} Tables</span>
+              </div>
+              <div class="mob-bal-amt">₹${ps.revenue.toLocaleString('en-IN')}</div>
+              <div class="mob-bal-sub">${ps.totalCount} Parcels • Dine-In: ₹${ds.revenue.toLocaleString('en-IN')} (${ds.totalCount})</div>
+              <div class="mob-bal-foot">
+                <span>Active Kitchen: ${activeOrdersCount}</span>
+                <span>Avg Bill ₹${sales.avgOrderValue}</span>
+              </div>
+            </div>
+
+            <div class="mob-balance-card orange-card">
+              <div class="mob-bal-top">
+                <span>Shop Taps &amp; Security</span>
+                <span class="mob-bal-chip">${Number(actSum.adminLoginSuccess || 0)} Logins</span>
+              </div>
+              <div class="mob-bal-amt">${Number(actSum.totalTaps || 0)} Taps</div>
+              <div class="mob-bal-sub">Cart Adds: ${Number(actSum.cartAdds || 0)} • Served Rate: ${healthPct}%</div>
+              <div class="mob-bal-foot">
+                <span>OpenWA + AI Live</span>
+                <span>Failed PIN: ${Number(actSum.adminLoginFailed || 0)}</span>
               </div>
             </div>
           </div>
-          <div class="mob-bal-dots" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
+          <div class="mob-bal-dots" id="mobBalDots" aria-label="Card indicator">
+            <button type="button" class="on" data-slide="0" aria-label="Balance card"></button>
+            <button type="button" data-slide="1" aria-label="Orders card"></button>
+            <button type="button" data-slide="2" aria-label="Activity card"></button>
+          </div>
 
           <div class="mob-qa-row">
             <button type="button" class="mob-qa-tile" data-jump="orders">
@@ -3931,8 +4128,21 @@
           </div>
         </div>
 
-        <!-- DESKTOP SHOPS BENTO DASHBOARD (Visible on Desktop/Tablet) -->
-        <div class="shops-bento-grid">
+        <!-- DESKTOP MULTI-DASHBOARD MODE SWITCHER + VIEWPORT -->
+        <div class="dash-style-bar">
+          <div class="dash-style-pills">
+            <button type="button" class="btn btn-xs ${salesDashStyle === 'bento' ? 'btn-primary' : 'btn-outline'} dash-style-btn" data-dstyle="bento">🎨 Shops Bento Analytics</button>
+            <button type="button" class="btn btn-xs ${salesDashStyle === 'willow' ? 'btn-primary' : 'btn-outline'} dash-style-btn" data-dstyle="willow">💜 Willow Executive Analytics</button>
+            <button type="button" class="btn btn-xs btn-outline" data-jump="activity">🕵️ Shop Taps (${Number(actSum.totalTaps || 0)}) &amp; Logins (${Number(actSum.adminLoginSuccess || 0)})</button>
+          </div>
+          <div class="dash-style-pills">
+            <button type="button" class="btn btn-xs btn-outline" data-jump="whatsapp">📲 OpenWA WA</button>
+            <button type="button" class="btn btn-xs btn-outline" data-jump="ai">🤖 AI Chats</button>
+          </div>
+        </div>
+
+        ${salesDashStyle === 'willow' ? willowHtml : ''}
+        <div class="shops-bento-grid ${salesDashStyle === 'willow' ? 'hidden' : ''}">
           <div class="shops-left-col">
             <!-- Row 1: 4 Colorful Gradient KPI Tiles -->
             <div class="shops-kpi-4row">
@@ -4153,6 +4363,29 @@
           </div>
         </div>`;
 
+      $('adminTabSales').querySelectorAll('.dash-style-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          appState.salesDashStyle = b.dataset.dstyle || 'bento';
+          renderAdminDashboard();
+        });
+      });
+
+      const balCar = $('mobBalCarousel');
+      if (balCar) {
+        balCar.addEventListener('scroll', () => {
+          const w = Math.max(1, balCar.clientWidth - 32);
+          const idx = Math.min(2, Math.max(0, Math.round(balCar.scrollLeft / w)));
+          $('mobBalDots')?.querySelectorAll('button').forEach((dot, di) => dot.classList.toggle('on', di === idx));
+        });
+        $('mobBalDots')?.querySelectorAll('button').forEach((dot) => {
+          dot.addEventListener('click', () => {
+            const slide = Number(dot.dataset.slide || 0);
+            const card = balCar.children[slide];
+            if (card) card.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          });
+        });
+      }
+
       if ($('purgeFakeOrdersBtn')) {
         $('purgeFakeOrdersBtn').addEventListener('click', async () => {
           await api('/api/admin/orders/purge-fake', 'DELETE', null, pinHeaders);
@@ -4226,6 +4459,14 @@
         return true;
       });
       $('adminTabOrders').innerHTML = `
+        <div class="adm-subdash-banner teal">
+          <div class="adm-subdash-kpis">
+            <div class="adm-skpi"><span>All Real Orders</span><strong>${realOrders.length}</strong></div>
+            <div class="adm-skpi"><span>Active Kitchen</span><strong>${activeOrders}</strong></div>
+            <div class="adm-skpi"><span>📦 Parcel &amp; Delivery</span><strong>₹${ps.revenue} (${ps.totalCount})</strong></div>
+            <div class="adm-skpi"><span>🍽️ Dine-In</span><strong>₹${ds.revenue} (${ds.totalCount})</strong></div>
+          </div>
+        </div>
         <div class="modal-tabs" style="margin-bottom:0.85rem;justify-content:space-between;align-items:center;">
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
             <button type="button" class="tab-btn ${appState.adminOrderFilter === 'all' ? 'active' : ''}" data-aof="all">All Real Orders (${realOrders.length})</button>
@@ -4308,6 +4549,14 @@
     if (activeAdminTab === 'menu') {
       const cats = ['veg-prep', 'kaju-prep', 'cheese-prep', 'tandoor', 'south-indian', 'chinese', 'punjabi', 'fast-food', 'beverages'];
       $('adminTabMenu').innerHTML = `
+        <div class="adm-subdash-banner purple">
+          <div class="adm-subdash-kpis">
+            <div class="adm-skpi"><span>Total Dishes</span><strong>${appState.menu.length}</strong></div>
+            <div class="adm-skpi"><span>Available Live</span><strong>${appState.menu.filter((m) => m.available !== false).length}</strong></div>
+            <div class="adm-skpi"><span>Bestsellers</span><strong>${appState.menu.filter((m) => m.bestseller).length}</strong></div>
+            <div class="adm-skpi"><span>Sold Out</span><strong>${appState.menu.filter((m) => m.available === false).length}</strong></div>
+          </div>
+        </div>
         <form id="admAddDishForm" class="admin-row-card" style="margin-bottom:1rem;background:var(--surface);">
           <strong style="width:100%;">➕ Add New Dish <small class="muted" style="font-weight:500;">(Photo Upload karein, URL daalein, ya khali chhodein to automatic photo ban kar add hogi!)</small></strong>
           <div class="admin-controls-inline" style="width:100%;">
@@ -5575,6 +5824,131 @@
       });
     }
 
+    // 8C. SHOP ACTIVITY (EVERY CARD TAP) & ADMIN PANEL LOGIN AUDIT DASHBOARD
+    if (activeAdminTab === 'activity') {
+      if (!appState.actDashLoadedAt || Date.now() - appState.actDashLoadedAt > 4000) {
+        appState.actDashLoadedAt = Date.now();
+        api('/api/admin/activity', 'GET', null, pinHeaders).then((d) => {
+          appState.adminActivity = d;
+          if (activeAdminTab === 'activity') renderAdminDashboard();
+        }).catch(() => {});
+      }
+      const act = appState.adminActivity || { shopEvents: [], adminLogins: [], topTappedDishes: [], summary: {} };
+      const sum = act.summary || {};
+      const evs = Array.isArray(act.shopEvents) ? act.shopEvents : [];
+      const logins = Array.isArray(act.adminLogins) ? act.adminLogins : [];
+      const topDishes = Array.isArray(act.topTappedDishes) ? act.topTappedDishes : [];
+      const evFilter = appState.actEvFilter || 'all';
+      const filteredEvs = evs.filter((e) => (evFilter === 'all' ? true : e.eventType === evFilter));
+
+      $('adminTabActivity').innerHTML = `
+        <div class="adm-subdash-banner indigo">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;color:#fff;">🕵️ Live Shop Taps, Visitor Tracking &amp; Admin Panel Login Audit</h3>
+              <p style="margin:3px 0 0;font-size:0.8rem;color:rgba(255,255,255,0.88);">Customer ne shop mein kaunsa card, dish, cart ya table tap kiya — aur Admin Panel kisne, kab aur kis device se login kiya (AI bhi is live data se smart suggestions deta hai!)</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="actRefreshBtn">🔄 Refresh Now</button>
+          </div>
+          <div class="adm-subdash-kpis">
+            <div class="adm-skpi"><span>Total Shop Taps</span><strong>${Number(sum.totalTaps || 0)}</strong></div>
+            <div class="adm-skpi"><span>👀 Dish Views</span><strong>${Number(sum.dishViews || 0)}</strong></div>
+            <div class="adm-skpi"><span>🛒 + Cart Taps</span><strong>${Number(sum.cartAdds || 0)}</strong></div>
+            <div class="adm-skpi"><span>🔐 Admin Logins</span><strong>${Number(sum.adminLoginSuccess || 0)} ✓ / ${Number(sum.adminLoginFailed || 0)} ✕</strong></div>
+          </div>
+        </div>
+
+        <div class="shops-bottom-2row" style="margin-bottom:14px;">
+          <div class="acru-card">
+            <div class="acru-card-head">
+              <div>
+                <div class="acru-card-title">🔥 Most Tapped Dishes on Shop</div>
+                <div class="acru-card-sub">Live click popularity (shared with AI Assistant)</div>
+              </div>
+              <span class="acru-pill-tag">${topDishes.length} Dishes</span>
+            </div>
+            <div style="display:grid;gap:8px;">
+              ${topDishes.length ? topDishes.slice(0, 8).map((d) => {
+                const maxT = Math.max(1, topDishes[0]?.taps || 1);
+                const w = Math.max(10, Math.round((d.taps / maxT) * 100));
+                return `
+                  <div>
+                    <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:3px;">
+                      <strong>${escapeHtml(d.dishName)}</strong>
+                      <span class="muted">${d.taps} taps (👀 ${d.views} • 🛒 ${d.cartAdds} • ⚡ ${d.orderTaps})</span>
+                    </div>
+                    <div style="height:8px;border-radius:99px;background:#f1f5f9;overflow:hidden;">
+                      <div style="width:${w}%;height:100%;border-radius:99px;background:linear-gradient(90deg,#6366f1,#d946ef);"></div>
+                    </div>
+                  </div>`;
+              }).join('') : '<div class="muted small">Abhi shop taps record nahi hue — koi dish card tap karke test karein!</div>'}
+            </div>
+          </div>
+
+          <div class="acru-card">
+            <div class="acru-card-head">
+              <div>
+                <div class="acru-card-title">🔐 Admin Panel Login Audit (Kaun Login Hua)</div>
+                <div class="acru-card-sub">Every owner PIN unlock &amp; wrong PIN attempt with IP &amp; device</div>
+              </div>
+              <span class="acru-pill-tag">${logins.length} Logs</span>
+            </div>
+            <div style="max-height:280px;overflow-y:auto;display:grid;gap:6px;">
+              ${logins.length ? logins.map((l) => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:${l.status === 'failed' ? '#fef2f2' : '#f0fdf4'};border:1px solid ${l.status === 'failed' ? '#fecaca' : '#bbf7d0'};font-size:0.78rem;">
+                  <div style="min-width:0;">
+                    <strong>${l.status === 'failed' ? '❌ Failed PIN' : '✅ Admin Unlocked'} — ${escapeHtml(l.actorName || 'Owner')}</strong>
+                    <div class="small muted">${escapeHtml(l.device)} • IP: <code>${escapeHtml(l.ip)}</code>${l.actorEmail ? ` • ${escapeHtml(l.actorEmail)}` : ''}${l.actorPhone ? ` • 📞 ${escapeHtml(l.actorPhone)}` : ''}</div>
+                  </div>
+                  <small class="muted" style="white-space:nowrap;">${new Date(l.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>
+                </div>`).join('') : '<div class="muted small">No Admin login logs yet.</div>'}
+            </div>
+          </div>
+        </div>
+
+        <div class="acru-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h4 style="margin:0;">👆 Live Shop Card Tap History — Kisne Kya Tap Kiya (${filteredEvs.length})</h4>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${[
+                ['all', 'All Taps'],
+                ['dish_view', '👀 Dish Views'],
+                ['add_to_cart', '🛒 + Cart'],
+                ['order_now_tap', '⚡ Order Tap'],
+                ['category_tap', '🏷️ Category'],
+                ['search', '🔍 Search']
+              ].map(([k, lbl]) => `<button type="button" class="btn btn-xs ${evFilter === k ? 'btn-primary' : 'btn-outline'} act-ev-filter-btn" data-ef="${k}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="willow-table">
+              <thead><tr><th>Time</th><th>Customer / Visitor</th><th>Device</th><th>Action</th><th>Item / Dish / Query</th></tr></thead>
+              <tbody>
+                ${filteredEvs.length ? filteredEvs.slice(0, 60).map((e) => `
+                  <tr>
+                    <td style="white-space:nowrap;">${new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td>
+                    <td><strong>${escapeHtml(e.userName || 'Visitor')}</strong>${e.userPhone || e.userEmail ? `<br/><small class="muted">${escapeHtml(e.userPhone || e.userEmail)}</small>` : ''}</td>
+                    <td><small>${escapeHtml(e.device || 'Web')}</small></td>
+                    <td><span class="willow-code-pill">${escapeHtml(e.eventType.replace(/_/g, ' '))}</span></td>
+                    <td><strong>${escapeHtml(e.dishName || e.meta || e.category || '—')}</strong>${e.price ? ` <small class="muted">(₹${e.price})</small>` : ''}</td>
+                  </tr>`).join('') : `<tr><td colspan="5" class="muted" style="padding:14px;text-align:center;">Koi activity tap nahi mila.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      $('actRefreshBtn')?.addEventListener('click', () => {
+        appState.actDashLoadedAt = 0;
+        renderAdminDashboard();
+      });
+      $('adminTabActivity').querySelectorAll('.act-ev-filter-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          appState.actEvFilter = b.dataset.ef || 'all';
+          renderAdminDashboard();
+        });
+      });
+    }
+
     // 8B. OPENWA WHATSAPP GATEWAY, BROADCAST, AI CHAT & ANALYTICS DASHBOARD
     if (activeAdminTab === 'whatsapp') {
       if (!appState.waDashLoadedAt || Date.now() - appState.waDashLoadedAt > 4000) {
@@ -6510,6 +6884,8 @@
     if (orderBtn) {
       e.stopPropagation();
       const id = orderBtn.dataset.orderNow;
+      const d = appState.menu.find((m) => m.id === id);
+      if (d) trackShopEvent('order_now_tap', { dishId: d.id, dishName: d.name, price: d.price, category: d.category });
       if (!(appState.cart[id] > 0)) {
         updateQty(id, 1);
       }
@@ -6566,8 +6942,39 @@
     $('menuTabs').querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
     tab.classList.add('active');
     appState.category = tab.dataset.category;
+    trackShopEvent('category_tap', { category: appState.category, meta: tab.textContent.trim() });
     renderMenu();
   });
+  if ($('mobAmzCatStrip')) {
+    $('mobAmzCatStrip').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-amz-cat]');
+      if (!btn) return;
+      const cat = btn.dataset.amzCat || 'all';
+      $('mobAmzCatStrip').querySelectorAll('.mob-amz-cat-item').forEach((c) => c.classList.toggle('active', c === btn));
+      $('menuTabs').querySelectorAll('.tab-btn').forEach((t) => t.classList.toggle('active', t.dataset.category === cat));
+      appState.category = cat;
+      trackShopEvent('category_tap', { category: cat, meta: `MobileCat:${cat}` });
+      renderMenu();
+      document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  if ($('mobAmzSearchForm')) {
+    $('mobAmzSearchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if ($('mobAmzSearchInput')) {
+        appState.search = $('mobAmzSearchInput').value;
+        if ($('menuSearch')) $('menuSearch').value = appState.search;
+        if (appState.search.trim()) trackShopEvent('search', { meta: appState.search.trim() });
+      }
+      renderMenu();
+      document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('mobAmzSearchInput')?.addEventListener('input', (e) => {
+      appState.search = e.target.value;
+      if ($('menuSearch')) $('menuSearch').value = e.target.value;
+      renderMenu();
+    });
+  }
   document.querySelectorAll('.chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const val = btn.dataset.filter;
@@ -6586,6 +6993,13 @@
     appState.search = e.target.value;
     if ($('headerMenuSearch') && $('headerMenuSearch').value !== e.target.value) {
       $('headerMenuSearch').value = e.target.value;
+    }
+    if ($('mobAmzSearchInput') && $('mobAmzSearchInput').value !== e.target.value) {
+      $('mobAmzSearchInput').value = e.target.value;
+    }
+    clearTimeout(trackSearchTimer);
+    if (appState.search.trim().length >= 3) {
+      trackSearchTimer = setTimeout(() => trackShopEvent('search', { meta: appState.search.trim() }), 800);
     }
     renderMenu();
   });
@@ -6623,6 +7037,8 @@
       if (orderBtn) {
         e.stopPropagation();
         const id = orderBtn.dataset.orderNow;
+        const d = appState.menu.find((m) => m.id === id);
+        if (d) trackShopEvent('order_now_tap', { dishId: d.id, dishName: d.name, price: d.price, category: d.category });
         if (!(appState.cart[id] > 0)) updateQty(id, 1);
         openCart();
         return;
