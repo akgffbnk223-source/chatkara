@@ -2257,7 +2257,7 @@
       </div>
       ${(() => {
         const tierInfo = getLocalAiTierInfo();
-        const tryDish = appState.menu.find((m) => m.available !== false && m.bestseller && !appState.cart.some((c) => c.id === m.id)) || appState.menu.find((m) => m.available !== false);
+        const tryDish = appState.menu.find((m) => m.available !== false && m.bestseller && !items.some((c) => c.id === m.id)) || appState.menu.find((m) => m.available !== false);
         return `
         <div style="margin:0.45rem 0;padding:0.55rem 0.7rem;border-radius:10px;background:rgba(22,163,74,0.1);border:1px solid rgba(22,163,74,0.35);font-size:0.78rem;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -2303,6 +2303,7 @@
   }
 
   function openCart() {
+    renderCart();
     $('cartBackdrop').classList.remove('hidden');
     $('cartDrawer').classList.remove('hidden');
   }
@@ -2312,6 +2313,10 @@
   }
 
   function completeOrderUI(order) {
+    if (appState.user && order?.customerPhone) {
+      appState.user.phone = order.customerPhone;
+      localStorage.setItem('chatkaro_user', JSON.stringify(appState.user));
+    }
     appState.cart = {};
     saveCart();
     renderMenu();
