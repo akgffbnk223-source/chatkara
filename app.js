@@ -418,9 +418,14 @@
     document.body.classList.toggle('no-fx', bt.fxEnabled === false);
 
     if (appState.userOverrideTheme) {
-      // User manually clicked Dark/White toggle — keep primary/accent from Admin, use crisp Dark/White surface
-      root.style.setProperty('--primary', bt.primary || '#f97316');
-      root.style.setProperty('--accent', bt.accent || '#fbbf24');
+      // User manually clicked Dark/White toggle — keep high-contrast Light tokens on White mode
+      if (appState.theme === 'light') {
+        root.style.removeProperty('--primary');
+        root.style.removeProperty('--accent');
+      } else {
+        root.style.setProperty('--primary', bt.primary || '#b91c1c');
+        root.style.setProperty('--accent', bt.accent || '#fbbf24');
+      }
       root.style.removeProperty('--bg');
       root.style.removeProperty('--surface');
       root.style.removeProperty('--surface-alt');
@@ -2259,10 +2264,10 @@
         const tierInfo = getLocalAiTierInfo();
         const tryDish = appState.menu.find((m) => m.available !== false && m.bestseller && !items.some((c) => c.id === m.id)) || appState.menu.find((m) => m.available !== false);
         return `
-        <div style="margin:0.45rem 0;padding:0.55rem 0.7rem;border-radius:10px;background:rgba(22,163,74,0.1);border:1px solid rgba(22,163,74,0.35);font-size:0.78rem;">
+        <div class="cart-ai-perk-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <span>🤖 <strong>${tierInfo.tier}</strong> (₹${tierInfo.spent} shopped): <strong>${tierInfo.code} (${tierInfo.pct}% OFF)</strong></span>
-            ${appState.promoCode !== tierInfo.code ? `<button type="button" class="btn btn-primary btn-xs apply-ai-perk-btn" data-code="${tierInfo.code}">Apply ${tierInfo.pct}% OFF</button>` : `<span style="color:#16a34a;font-weight:700;">✓ Applied</span>`}
+            ${appState.promoCode !== tierInfo.code ? `<button type="button" class="btn btn-primary btn-xs apply-ai-perk-btn" data-code="${tierInfo.code}">Apply ${tierInfo.pct}% OFF</button>` : `<span style="color:#15803d;font-weight:700;">✓ Applied</span>`}
           </div>
           ${tryDish ? `<div class="muted small" style="margin-top:3px;">🍽️ Aaj Ye Try Karein: <strong>${escapeHtml(tryDish.name)}</strong> (₹${tryDish.price})</div>` : ''}
         </div>`;
