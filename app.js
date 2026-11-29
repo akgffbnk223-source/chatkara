@@ -2083,12 +2083,18 @@
         const actionHtml = soldOut
           ? `<span class="dish-tag spicy">Sold Out</span>`
           : qty > 0
-          ? `<div class="qty-control">
-               <button type="button" data-action="dec" data-id="${item.id}">−</button>
-               <span>${qty}</span>
-               <button type="button" data-action="inc" data-id="${item.id}">+</button>
+          ? `<div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;justify-content:flex-end;">
+               <div class="qty-control">
+                 <button type="button" data-action="dec" data-id="${item.id}">−</button>
+                 <span>${qty}</span>
+                 <button type="button" data-action="inc" data-id="${item.id}">+</button>
+               </div>
+               <button type="button" class="btn btn-primary btn-xs" data-order-now="${item.id}">Order →</button>
              </div>`
-          : `<button type="button" class="btn btn-primary btn-sm menu-order-btn" data-action="inc" data-id="${item.id}">+ Order Now</button>`;
+          : `<div style="display:flex;align-items:center;gap:0.35rem;">
+               <button type="button" class="btn btn-outline btn-xs" data-action="inc" data-id="${item.id}">+ Cart</button>
+               <button type="button" class="btn btn-primary btn-sm menu-order-btn" data-order-now="${item.id}">⚡ Order</button>
+             </div>`;
 
         const mediaHtml = dishImg
           ? `<img class="dish-photo-img" src="${escapeHtml(dishImg)}" alt="${escapeHtml(item.name)}" loading="${idx < 14 ? 'eager' : 'lazy'}" decoding="async" onerror="if(!this.dataset.r){this.dataset.r='1';const u=this.src;setTimeout(()=>{this.src=u+(u.includes('?')?'&':'?')+'t=1';},700);}else{this.onerror=null;this.src='assets/veg-kadai.jpg';}" />`
@@ -2183,8 +2189,13 @@
     const grandTotal = Math.max(0, subtotal - discountAmt + deliveryFee);
 
     const activeTid = appState.activeTableId || appState.user?.tableId || null;
+    const myPhone10 = String(appState.user?.phone || '').replace(/\D/g, '').slice(-10);
     const tableOptions = appState.tables
-      .map((t) => `<option value="${t.id}" ${activeTid === t.id ? 'selected' : ''}>${escapeHtml(t.label)} (${t.status})</option>`)
+      .map((t) => {
+        const isMineTbl = (appState.user && ((t.occupantEmail && t.occupantEmail === appState.user.email) || (myPhone10 && t.occupantPhone === myPhone10))) || appState.activeTableId === t.id;
+        const lockedByOther = t.status === 'occupied' && !isMineTbl;
+        return `<option value="${t.id}" ${activeTid === t.id ? 'selected' : ''} ${lockedByOther ? 'disabled' : ''}>${lockedByOther ? '🔒 ' : ''}${escapeHtml(t.label)} (${lockedByOther ? `Booked by ${escapeHtml(t.occupantName || 'Guest')}` : t.status})</option>`;
+      })
       .join('');
 
     if (!appState.deliveryDraft) {
@@ -2208,7 +2219,7 @@
         <button type="button" class="order-mode-btn ${appState.orderType === 'delivery' ? 'active' : ''}" data-mode="delivery">🛵 Delivery</button>
       </div>
       <div class="checkout-inputs">
-        ${appState.orderType === 'dine-in' ? `<select id="custTableSelect"><option value="">Select Table (Optional)</option>${tableOptions}</select>` : ''}
+        ${appState.orderType === 'dine-in' ? `<select id="custTableSelect"><option value="">Select Table (Optional)</option>${tableOptions}</select><div class="small muted" style="padding:4px 8px;border-radius:8px;background:rgba(251,191,36,0.1);border:1px dashed rgba(251,191,36,0.4);">📍 <strong>Hotel GPS Lock:</strong> Table / Dine-In sirf Hotel (${Number(appState.settings.hotelRadiusMeters || 200)}m) me book hota hai. Door hain to <strong>Parcel</strong> ya <strong>Delivery</strong> chunein!</div>` : ''}
         <input type="tel" id="custPhone" placeholder="Mobile / WhatsApp *" value="${escapeHtml(appState.user?.phone || '')}" />
         ${
           appState.orderType === 'delivery'
@@ -2310,12 +2321,34 @@
     showOrderConfirmationModal(order);
   }
 
+  function getBrowserLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        return reject(new Error('GPS / Location is device par available nahi hai.'));
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => reject(new Error('📍 Location (GPS) Permission OFF hai! Table book karne ke liye Location ON karein — ya Parcel / Delivery order chunein.')),
+        { enableHighAccuracy: true, timeout: 9000, maximumAge: 15000 }
+      );
+    });
+  }
+
+  async function verifyHotelGeofenceClient() {
+    const loc = await getBrowserLocation();
+    const hLat = Number(appState.settings.hotelLat || 21.0570);
+    const hLng = Number(appState.settings.hotelLng || 70.5310);
+    const maxM = Math.max(50, Number(appState.settings.hotelRadiusMeters || 200));
+    const distM = Math.round(calcDistKm(hLat, hLng, loc.lat, loc.lng) * 1000);
+    return { ...loc, distanceMeters: distM, maxMeters: maxM, ok: distM <= maxM };
+  }
+
   async function placeOrder() {
     if (!appState.user) {
       appState.pendingOrderAfterLogin = true;
       closeCart();
       $('googleLoginModal').classList.remove('hidden');
-      return showToast('Sign in with Gmail before placing an order.');
+      return showToast('Sign in with Gmail or WhatsApp OTP before placing an order.');
     }
     const phone = ($('custPhone')?.value || appState.user.phone || '').trim();
     const tableId = appState.orderType === 'dine-in' && $('custTableSelect')?.value ? Number($('custTableSelect').value) : null;
@@ -2327,6 +2360,23 @@
     let detail = ($('custDetail')?.value || '').trim();
     let deliveryAddress = null;
     let customerLocation = null;
+    if (appState.orderType === 'dine-in') {
+      try {
+        showToast('📡 Verifying Hotel GPS Location...');
+        const geo = await verifyHotelGeofenceClient();
+        if (!geo.ok) {
+          const distLbl = geo.distanceMeters >= 1000 ? `${(geo.distanceMeters / 1000).toFixed(1)} km` : `${geo.distanceMeters}m`;
+          showToast(`📍 Aap Hotel se ${distLbl} door hain! Dine-In sirf Hotel (${geo.maxMeters}m) me allowed hai — Delivery ya Parcel select karein.`);
+          appState.orderType = 'parcel';
+          renderCart();
+          return;
+        }
+        customerLocation = { lat: geo.lat, lng: geo.lng };
+      } catch (geoErr) {
+        showToast(geoErr.message);
+        return;
+      }
+    }
     if (appState.orderType === 'delivery') {
       const dd = appState.deliveryDraft || {};
       const house = ($('addrHouse')?.value || dd.house || '').trim();
@@ -2842,19 +2892,20 @@
   $('printTableQrBtn')?.addEventListener('click', () => window.print());
 
   function renderTables() {
+    const myPhone10 = String(appState.user?.phone || '').replace(/\D/g, '').slice(-10);
     $('tablesGrid').innerHTML = appState.tables
       .map((t) => {
-        const isMine = (appState.user && t.occupantEmail === appState.user.email) || appState.activeTableId === t.id;
+        const isMine = (appState.user && ((t.occupantEmail && t.occupantEmail === appState.user.email) || (myPhone10 && t.occupantPhone === myPhone10))) || appState.activeTableId === t.id;
         const avail = t.status === 'available';
         return `
         <div class="table-tile ${avail ? 'available' : 'occupied'}">
           <img class="table-photo-thumb" src="${escapeHtml(t.photo || 'assets/tables/table-4seat.jpg')}" alt="${escapeHtml(t.label)}" loading="lazy" />
           <div class="table-top">
             <span>${escapeHtml(t.label)} <small class="muted">(${t.seats}s)</small></span>
-            <span class="table-status-pill ${avail ? 'avail' : 'occ'}">${avail ? 'Available' : 'Occupied'}</span>
+            <span class="table-status-pill ${avail ? 'avail' : 'occ'}">${avail ? 'Available' : '🔒 Booked'}</span>
           </div>
           <div class="table-body-info">
-            ${avail ? 'Ready for dine-in guests' : `<strong>${escapeHtml(t.occupantName)}</strong><br/>${escapeHtml(t.dishSummary || 'Dining')}`}
+            ${avail ? 'Ready for dine-in guests (Hotel GPS required)' : `<strong>${escapeHtml(t.occupantName)}</strong><br/>${escapeHtml(t.dishSummary || 'Dining')}${t.distanceMeters !== null && t.distanceMeters !== undefined ? `<br/><small style="color:#4ade80;">📍 Verified at Hotel (${t.distanceMeters}m)</small>` : ''}`}
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:0.35rem;margin-top:0.35rem;">
             ${
@@ -2862,7 +2913,7 @@
                 ? `<button type="button" class="btn btn-outline btn-xs table-action-btn" data-table-id="${t.id}" data-act="occupy">Sit Here</button>`
                 : isMine
                 ? `<button type="button" class="btn btn-danger btn-xs table-action-btn" data-table-id="${t.id}" data-act="leave">Leave</button>`
-                : `<span class="muted small">Guest dining</span>`
+                : `<span class="muted small">🔒 Booked until order complete</span>`
             }
             <button type="button" class="btn btn-primary btn-xs table-qr-open-btn" data-table-id="${t.id}">📱 QR</button>
           </div>
@@ -2878,13 +2929,26 @@
     if (!btn) return;
     if (!appState.user) {
       $('googleLoginModal').classList.remove('hidden');
-      return showToast('Sign in with Google / Gmail OTP to check in at a table.');
+      return showToast('Sign in with Google / WhatsApp OTP to check in at a table.');
     }
     try {
+      let customerLocation = null;
+      if (btn.dataset.act === 'occupy') {
+        showToast('📡 Checking Hotel GPS location...');
+        const geo = await verifyHotelGeofenceClient();
+        if (!geo.ok) {
+          const distLbl = geo.distanceMeters >= 1000 ? `${(geo.distanceMeters / 1000).toFixed(1)} km` : `${geo.distanceMeters}m`;
+          showToast(`📍 Aap Hotel se ${distLbl} door hain (Range: ${geo.maxMeters}m)! Table book sirf Hotel me hota hai — Parcel ya Delivery order kar sakte hain.`);
+          return;
+        }
+        customerLocation = { lat: geo.lat, lng: geo.lng };
+      }
       await api('/api/tables/checkin', 'POST', {
         tableId: Number(btn.dataset.tableId),
         email: appState.user.email,
         name: appState.user.name,
+        phone: appState.user.phone || '',
+        customerLocation,
         action: btn.dataset.act
       });
       if (btn.dataset.act === 'occupy') {
@@ -3026,10 +3090,18 @@
       .join('');
   }
 
+  function isMyCustomerOrder(o) {
+    if (!appState.user) return false;
+    if (o.customerEmail && appState.user.email && o.customerEmail.toLowerCase() === appState.user.email.toLowerCase()) return true;
+    const myPhone10 = String(appState.user.phone || '').replace(/\D/g, '').slice(-10);
+    const ordPhone10 = String(o.customerPhone || '').replace(/\D/g, '').slice(-10);
+    return Boolean(myPhone10.length === 10 && ordPhone10 === myPhone10);
+  }
+
   function renderMyOrderBanner() {
     const banner = $('myLiveOrderBanner');
     if (!appState.user) return banner.classList.add('hidden');
-    const active = appState.orders.find((o) => o.customerEmail === appState.user.email && o.status !== 'cancelled' && o.status !== 'served');
+    const active = appState.orders.find((o) => isMyCustomerOrder(o) && o.status !== 'cancelled' && o.status !== 'served');
     if (!active) return banner.classList.add('hidden');
     banner.classList.remove('hidden');
     $('myBannerTitle').textContent = `Order #${active.id} (${active.status.toUpperCase()}) • ₹${active.total}`;
@@ -3062,7 +3134,7 @@
 
   function renderMyOrdersList() {
     if (!appState.user) return;
-    const mine = appState.orders.filter((o) => o.customerEmail === appState.user.email);
+    const mine = appState.orders.filter((o) => isMyCustomerOrder(o));
     const wrap = $('myOrdersList');
     if (mine.length === 0) {
       wrap.innerHTML = `<p class="muted">You haven't placed any orders yet.</p>`;
@@ -5764,12 +5836,40 @@
           </div>
           <label>Google Places API Key (Auto-syncs Maps Reviews, Photos &amp; Hours)</label>
           <input type="password" id="admPlacesKey" value="${escapeHtml(s.googlePlacesApiKey || '')}" placeholder="AIza..." />
+          <hr style="border:none;border-top:1px dashed var(--border);margin:0.8rem 0;" />
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <strong>📍 Hotel GPS Location Lock (Dine-In Table Geofence)</strong>
+            <button type="button" class="btn btn-outline btn-xs" id="admSetCurrentHotelGpsBtn">📡 Use My Current Hotel GPS</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+            <div><label>Hotel Latitude</label><input type="number" step="any" id="admHotelLat" value="${Number(s.hotelLat || 21.0570)}" /></div>
+            <div><label>Hotel Longitude</label><input type="number" step="any" id="admHotelLng" value="${Number(s.hotelLng || 70.5310)}" /></div>
+            <div><label>Dine-In Range (Meters)</label><input type="number" min="50" max="5000" id="admHotelRadius" value="${Number(s.hotelRadiusMeters || 200)}" /></div>
+          </div>
           <button type="submit" class="btn btn-primary">Save Settings, Gateways &amp; Keys</button>
         </form>
 
         <hr style="border:none;border-top:1px dashed var(--border);margin:1.3rem 0;" />
-        <h3>💾 Permanent Settings Backup &amp; Sync</h3>
-        <p class="muted small" style="margin-top:0;">Settings (Gateways, YouTube Song, Gemini AI, Menu &amp; Ads) sync to all phones &amp; PCs automatically. For permanent survival across Render server restarts, set Render Env Vars (<code>BG_MUSIC_URL</code>, <code>GEMINI_API_KEY</code>, <code>RAZORPAY_KEY_ID</code>, <code>STATE_GIST_ID</code>) OR export a backup JSON here:</p>
+        <div class="acru-card" style="background:linear-gradient(135deg,#f0fdf4,#ecfeff);border:2px solid #86efac;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin:0;color:#14532d;">☁️ Zero-Loss Cloud Persistence (Hosting Restart Guard)</h3>
+            <span class="mini-pill" style="background:${appState.settings.hasCloudBackup ? '#16a34a' : '#f59e0b'};color:#fff;font-weight:800;">${appState.settings.hasCloudBackup ? '✅ Cloud Auto-Sync Active' : '⚠️ Link Gist Once'}</span>
+          </div>
+          <p class="small muted" style="margin:6px 0 8px;">Apna <strong>GitHub Token (gist permission)</strong> ek baar link karein — sabhi API keys, WhatsApp QR session, APK links, Menu aur Orders har save par Cloud Gist me auto-backup honge. Render restart par sab wapas auto-load hoga (<code>STATE_GIST_ID</code> &amp; <code>GITHUB_TOKEN</code> Render Env me daal dein).</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div><label class="small">GitHub Token (gist scope) *</label><input type="password" id="admCloudToken" placeholder="ghp_... or github_pat_..." value="${escapeHtml(s.cloudBackupToken || '')}" /></div>
+            <div><label class="small">Existing Gist ID (Blank = Auto-Create)</label><input type="text" id="admCloudGistId" placeholder="Optional Gist ID" value="${escapeHtml(s.cloudBackupGistId || '')}" /></div>
+          </div>
+          <div class="admin-controls-inline" style="margin-top:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="admCloudSetupBtn">🚀 Link &amp; Backup Everything Now</button>
+            <button type="button" class="btn btn-outline btn-sm" id="admCloudPushBtn">🔄 Push Sync Now</button>
+            <button type="button" class="btn btn-outline btn-sm" id="admCloudPullBtn">⬇ Restore From Cloud</button>
+          </div>
+          <div id="admCloudEnvOut" class="small" style="margin-top:6px;"></div>
+        </div>
+
+        <hr style="border:none;border-top:1px dashed var(--border);margin:1.3rem 0;" />
+        <h3>💾 Local File Backup &amp; Restore</h3>
         <div class="admin-controls-inline" style="margin-bottom:0.8rem;">
           <button type="button" class="btn btn-outline btn-sm" id="admExportBackupBtn">⬇️ Download Full Backup JSON</button>
           <label class="btn btn-outline btn-sm" style="cursor:pointer;">
@@ -5849,7 +5949,10 @@
           geminiApiKey: $('admGeminiKey').value,
           googleClientId: $('admGClient').value,
           googlePlaceId: $('admPlaceId').value,
-          googlePlacesApiKey: $('admPlacesKey').value
+          googlePlacesApiKey: $('admPlacesKey').value,
+          hotelLat: Number($('admHotelLat')?.value || 21.0570),
+          hotelLng: Number($('admHotelLng')?.value || 70.5310),
+          hotelRadiusMeters: Number($('admHotelRadius')?.value || 200)
         };
         const res = await api('/api/admin/settings', 'POST', { settings: payload }, pinHeaders);
         appState.adminFullSettings = { ...(appState.adminFullSettings || {}), ...payload };
@@ -5857,7 +5960,47 @@
           applySnapshot(res.state);
           persistSnapshotToCache(res.state);
         }
-        showToast('Settings, Music, Video, Gateways & Gemini saved for all devices! ✅');
+        showToast('Settings, Hotel GPS, Gateways & Gemini saved for all devices! ✅');
+      });
+
+      $('admSetCurrentHotelGpsBtn')?.addEventListener('click', async () => {
+        try {
+          const pos = await getBrowserLocation();
+          if ($('admHotelLat')) $('admHotelLat').value = pos.lat.toFixed(6);
+          if ($('admHotelLng')) $('admHotelLng').value = pos.lng.toFixed(6);
+          showToast(`📍 Hotel GPS set to ${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)} — Save Settings dabayein!`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
+      $('admCloudSetupBtn')?.addEventListener('click', async () => {
+        const token = $('admCloudToken')?.value.trim();
+        const gistId = $('admCloudGistId')?.value.trim();
+        if (!token) return showToast('GitHub Token (gist scope) enter karein!');
+        try {
+          const r = await api('/api/admin/cloud-setup', 'POST', { githubToken: token, gistId }, pinHeaders);
+          if ($('admCloudGistId')) $('admCloudGistId').value = r.gistId;
+          if ($('admCloudEnvOut')) {
+            $('admCloudEnvOut').innerHTML = `<div style="padding:8px;background:#fff;border-radius:8px;border:1px solid #16a34a;">✅ <strong>Cloud Backup Linked!</strong> Render → Environment me yeh 2 variables add karein taaki server restart par zero data loss ho:<br/><code>STATE_GIST_ID=${escapeHtml(r.gistId)}</code><br/><code>GITHUB_TOKEN=${escapeHtml(token)}</code></div>`;
+          }
+          if (r.state) applySnapshot(r.state);
+          showToast('☁️ Cloud Backup linked & synced!');
+        } catch (err) { showToast(err.message); }
+      });
+      $('admCloudPushBtn')?.addEventListener('click', async () => {
+        try {
+          await api('/api/admin/cloud-sync', 'POST', { mode: 'push' }, pinHeaders);
+          showToast('🔄 Backup synced to Cloud Gist!');
+        } catch (err) { showToast(err.message); }
+      });
+      $('admCloudPullBtn')?.addEventListener('click', async () => {
+        try {
+          const r = await api('/api/admin/cloud-sync', 'POST', { mode: 'pull' }, pinHeaders);
+          if (r.state) applySnapshot(r.state);
+          showToast('⬇ Cloud Backup restored!');
+          refreshSalesAndRenderAdmin();
+        } catch (err) { showToast(err.message); }
       });
 
       $('admQuickSaveMusicBtn')?.addEventListener('click', async () => {
@@ -6160,6 +6303,16 @@
 
   // ================= EVENT BINDINGS =================
   $('menuGrid').addEventListener('click', (e) => {
+    const orderBtn = e.target.closest('[data-order-now]');
+    if (orderBtn) {
+      e.stopPropagation();
+      const id = orderBtn.dataset.orderNow;
+      if (!(appState.cart[id] > 0)) {
+        updateQty(id, 1);
+      }
+      openCart();
+      return;
+    }
     const btn = e.target.closest('[data-action]');
     if (btn) {
       e.stopPropagation();

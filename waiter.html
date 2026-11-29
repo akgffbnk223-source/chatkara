@@ -370,8 +370,11 @@
         $('waiterTablesGrid').innerHTML = tables.map((t) => `
           <div class="t-tile ${esc(t.status)}">
             <strong>${esc(t.label)} (${t.seats}s)</strong>
-            <div style="font-size:0.74rem;margin:4px 0;color:${t.status === 'occupied' ? '#fca5a5' : '#86efac'};font-weight:800;">${esc(t.status.toUpperCase())}</div>
-            ${t.dishSummary ? `<small style="color:#cbd5e1;display:block;">${esc(t.dishSummary)}</small>` : ''}
+            <div style="font-size:0.74rem;margin:4px 0;color:${t.status === 'occupied' ? '#fca5a5' : '#86efac'};font-weight:800;">${t.status === 'occupied' ? '🔒 BOOKED' : '✅ AVAILABLE'}</div>
+            ${t.occupantName ? `<small style="color:#fde68a;display:block;font-weight:700;">👤 ${esc(t.occupantName)}${t.occupantPhone ? ` (${esc(t.occupantPhone)})` : ''}</small>` : ''}
+            ${t.distanceMeters !== null && t.distanceMeters !== undefined ? `<small style="color:#93c5fd;display:block;">📍 At Hotel (${t.distanceMeters}m)</small>` : ''}
+            ${t.dishSummary ? `<small style="color:#cbd5e1;display:block;">🍽️ ${esc(t.dishSummary)}</small>` : ''}
+            ${t.status === 'occupied' ? `<button type="button" class="btn btn-dark w-free-tbl-btn" data-tid="${t.id}" style="margin-top:6px;padding:4px 8px;font-size:0.72rem;">🪑 Free Table</button>` : ''}
           </div>`).join('');
 
         if (tables.length && !$('kotTableSel').options.length) {
@@ -392,6 +395,7 @@
               <div class="call-card ${o.status === 'served' ? 'served' : ''}" style="${isLate ? 'border-color:#ef4444;background:#2a0f14;' : ''}">
                 <div class="call-info">
                   <strong>#${esc(o.id)} • ${o.tableId ? 'Table ' + o.tableId : esc((o.orderType || 'dine-in').toUpperCase())} • ${esc(o.customerName)} ${isLate ? '<span style="color:#fca5a5;">⏰ LATE</span>' : ''}</strong>
+                  <div style="color:#93c5fd;font-size:0.78rem;">${o.customerPhone ? `📞 ${esc(o.customerPhone)}` : ''}${o.hotelDistanceMeters !== null && o.hotelDistanceMeters !== undefined ? ` • 📍 At Hotel (${o.hotelDistanceMeters}m)` : ''}</div>
                   <div style="color:#fbbf24;font-weight:800;font-size:0.88rem;">Total Bill: ₹${o.total} (${esc((o.paymentMethod || 'cod').toUpperCase())})</div>
                   <div style="font-size:0.82rem;color:#cbd5e1;">${(o.items || []).map((i) => `${i.qty}× ${esc(i.name)}${i.isWaiterAdded ? ' <span style="color:#4ade80;">(+Waiter)</span>' : ''}`).join(', ')}</div>
                   <small style="color:#94a3b8;">Status: ${esc(o.status.toUpperCase())}${o.servedByWaiter ? ` • Assigned: ${esc(o.servedByWaiter)}` : ''}</small>
@@ -544,6 +548,18 @@
             body: JSON.stringify({ orderId: b.dataset.id, waiterName, waiterPhone, staffEmail })
           });
         }
+      });
+
+      $('waiterTablesGrid').addEventListener('click', async (e) => {
+        const fb = e.target.closest('.w-free-tbl-btn');
+        if (!fb) return;
+        const r = await fetch('/api/waiter/free-table', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+          body: JSON.stringify({ tableId: Number(fb.dataset.tid) })
+        });
+        const d = await r.json();
+        if (!r.ok) return alert(d.error || 'Cannot free table while order is active!');
+        alert(`✅ Table ${fb.dataset.tid} is now Available!`);
       });
 
       $('closeWAddBtn').addEventListener('click', () => $('wAddModal').classList.add('hidden'));

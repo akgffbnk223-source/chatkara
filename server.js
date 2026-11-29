@@ -68,6 +68,11 @@ function createDefaultDb() {
       googlePlacesApiKey: '',
       googlePlaceId: '',
       geminiApiKey: '',
+      hotelLat: Number(process.env.HOTEL_LAT || 21.0570),
+      hotelLng: Number(process.env.HOTEL_LNG || 70.5310),
+      hotelRadiusMeters: Number(process.env.HOTEL_RADIUS_METERS || 200),
+      cloudBackupGistId: String(process.env.STATE_GIST_ID || '').trim(),
+      cloudBackupToken: String(process.env.GITHUB_TOKEN || '').trim(),
       merchantUpiId: '',
       razorpayKeyId: '',
       razorpayKeySecret: '',
@@ -284,7 +289,7 @@ function loadDb() {
       if (!parsed.settings) parsed.settings = def.settings;
       if (!parsed.settings.brandTheme) parsed.settings.brandTheme = def.settings.brandTheme;
       if (!parsed.settings.dailyDeal) parsed.settings.dailyDeal = def.settings.dailyDeal;
-      ['ownerName', 'staffPin', 'smtpUser', 'smtpPass', 'resendApiKey', 'merchantUpiId', 'razorpayKeyId', 'razorpayKeySecret', 'phonepeMerchantId', 'phonepeSaltKey', 'phonepeSaltIndex', 'phonepeEnv', 'bgMusicEnabled', 'bgMusicUrl', 'bgMusicVideoId', 'bgMusicPlaylistId', 'bgMusicTitle', 'bgVideoEnabled', 'bgVideoUrl', 'bgVideoVideoId', 'bgVideoPlaylistId', 'apkDownloadUrl', 'instagramHandle', 'instagramReels'].forEach((k) => {
+      ['ownerName', 'staffPin', 'smtpUser', 'smtpPass', 'resendApiKey', 'merchantUpiId', 'razorpayKeyId', 'razorpayKeySecret', 'phonepeMerchantId', 'phonepeSaltKey', 'phonepeSaltIndex', 'phonepeEnv', 'bgMusicEnabled', 'bgMusicUrl', 'bgMusicVideoId', 'bgMusicPlaylistId', 'bgMusicTitle', 'bgVideoEnabled', 'bgVideoUrl', 'bgVideoVideoId', 'bgVideoPlaylistId', 'apkDownloadUrl', 'instagramHandle', 'instagramReels', 'hotelLat', 'hotelLng', 'hotelRadiusMeters', 'cloudBackupGistId', 'cloudBackupToken'].forEach((k) => {
         if (parsed.settings[k] === undefined) parsed.settings[k] = def.settings[k];
       });
       if (!Array.isArray(parsed.notifications)) parsed.notifications = [];
@@ -332,6 +337,14 @@ function loadDb() {
       if (!parsed.settings.phonepeMerchantId && process.env.PHONEPE_MERCHANT_ID) parsed.settings.phonepeMerchantId = process.env.PHONEPE_MERCHANT_ID.trim();
       if (!parsed.settings.phonepeSaltKey && process.env.PHONEPE_SALT_KEY) parsed.settings.phonepeSaltKey = process.env.PHONEPE_SALT_KEY.trim();
       if (!parsed.settings.merchantUpiId && process.env.MERCHANT_UPI_ID) parsed.settings.merchantUpiId = process.env.MERCHANT_UPI_ID.trim();
+      if (!parsed.settings.geminiApiKey && process.env.GEMINI_API_KEY) parsed.settings.geminiApiKey = process.env.GEMINI_API_KEY.trim();
+      if (!parsed.settings.googleClientId && process.env.GOOGLE_CLIENT_ID) parsed.settings.googleClientId = process.env.GOOGLE_CLIENT_ID.trim();
+      if (!parsed.settings.apkDownloadUrl && process.env.APK_DOWNLOAD_URL) parsed.settings.apkDownloadUrl = process.env.APK_DOWNLOAD_URL.trim();
+      if (!parsed.settings.cloudBackupGistId && process.env.STATE_GIST_ID) parsed.settings.cloudBackupGistId = process.env.STATE_GIST_ID.trim();
+      if (!parsed.settings.cloudBackupToken && process.env.GITHUB_TOKEN) parsed.settings.cloudBackupToken = process.env.GITHUB_TOKEN.trim();
+      if (process.env.HOTEL_LAT) parsed.settings.hotelLat = Number(process.env.HOTEL_LAT);
+      if (process.env.HOTEL_LNG) parsed.settings.hotelLng = Number(process.env.HOTEL_LNG);
+      if (process.env.HOTEL_RADIUS_METERS) parsed.settings.hotelRadiusMeters = Number(process.env.HOTEL_RADIUS_METERS);
       if (process.env.ADMIN_PIN) parsed.settings.adminPin = process.env.ADMIN_PIN.trim();
 
       if (!Array.isArray(parsed.menu)) parsed.menu = [];
@@ -593,23 +606,32 @@ async function handleIncomingWaMessage({ fromPhone, senderName, text }) {
   }
 
   let confirmedOrderId = '';
-  if (action && action.placeNow && Array.isArray(action.items) && action.items.length) {
+  const wantsConfirmOrder = Boolean(action && action.items && action.items.length) && (
+    action.placeNow ||
+    /(confirm|order\s*kar|owder\s*kar|book\s*kar|bhej\s*do|de\s*do|pack\s*kar|parcel\s*kar|final|pakka|place\s*order)/i.test(text)
+  );
+  if (wantsConfirmOrder) {
     const lastTen = cleanPhone.slice(-10);
     const matchedCust = findCustomerByIdentity({ phone: lastTen });
-    if (matchedCust && action.orderType !== 'delivery') {
-      try {
-        const created = createOrderFromPayload({
-          customerName: matchedCust.name || senderName || 'WhatsApp Guest',
-          customerEmail: matchedCust.email,
-          customerPhone: lastTen,
-          orderType: action.orderType || 'parcel',
-          promoCode: perk.promoCode,
-          paymentMethod: 'cash',
-          items: action.items
-        });
-        confirmedOrderId = created.id;
-        reply += `\n\n✅ *Order #${created.id} Confirmed!* Total: ₹${created.total} (${created.orderType.toUpperCase()} • ${perk.promoCode} ${perk.discountPct}% OFF applied!). Track live on https://chatkara-28df.onrender.com`;
-      } catch {}
+    const custEmail = matchedCust?.email || `wa.${lastTen}@whatsapp.chatkaro`;
+    const ordType = action.orderType === 'dine-in' ? 'parcel' : (action.orderType || 'parcel');
+    try {
+      const created = createOrderFromPayload({
+        customerName: matchedCust?.name || senderName || `Guest ${lastTen.slice(-4)}`,
+        customerEmail: custEmail,
+        customerPhone: lastTen,
+        orderType: ordType,
+        isWhatsAppAiOrder: true,
+        promoCode: perk.promoCode,
+        paymentMethod: 'cod',
+        detail: action.orderType === 'dine-in' ? 'WhatsApp AI Order (Table/Pickup)' : 'WhatsApp AI Order',
+        items: action.items
+      });
+      confirmedOrderId = created.id;
+      const itemBillLines = created.items.map((it) => `• ${it.qty}× ${it.name} — ₹${Number(it.price) * Number(it.qty)}`).join('\n');
+      reply += `\n\n✅ *Order #${created.id} Confirmed!* (${created.orderType.toUpperCase()})\n🧾 *Official Bill:*\n${itemBillLines}\n🎁 Code *${perk.promoCode}*: −₹${created.discountAmt || 0}\n💰 *Total Payable: ₹${created.total}/-*\n📲 Website par same number (${lastTen}) se login karke aap ye order & history live dekh sakte hain:\nhttps://chatkara-28df.onrender.com`;
+    } catch (ordErr) {
+      reply += `\n\n⚠️ Order error: ${ordErr.message}`;
     }
   }
 
@@ -833,49 +855,67 @@ async function sendOrderBillEmail(order) {
 }
 
 let cloudSyncTimer = null;
-function syncDbToCloudGist() {
-  const gistId = String(process.env.STATE_GIST_ID || '').trim();
-  const token = String(process.env.GITHUB_TOKEN || '').trim();
-  if (!gistId || !token) return;
+function getCloudGistCreds() {
+  return {
+    gistId: String(process.env.STATE_GIST_ID || db?.settings?.cloudBackupGistId || '').trim(),
+    token: String(process.env.GITHUB_TOKEN || db?.settings?.cloudBackupToken || '').trim()
+  };
+}
+
+function syncDbToCloudGist(immediate = false) {
+  const { gistId, token } = getCloudGistCreds();
+  if (!gistId || !token) return Promise.resolve({ synced: false });
+  const pushNow = () => fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'User-Agent': 'ChatkaroFoodHub/1.0',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      files: { 'chatkaro-db-backup.json': { content: JSON.stringify(db) } }
+    })
+  }).then(async (r) => ({ synced: r.ok, status: r.status })).catch(() => ({ synced: false }));
+
+  if (immediate) return pushNow();
   clearTimeout(cloudSyncTimer);
-  cloudSyncTimer = setTimeout(() => {
-    fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'User-Agent': 'ChatkaroFoodHub/1.0',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        files: { 'chatkaro-db-backup.json': { content: JSON.stringify(db) } }
-      })
-    }).catch(() => {});
-  }, 1500);
+  cloudSyncTimer = setTimeout(() => { pushNow(); }, 1500);
+  return Promise.resolve({ synced: 'queued' });
 }
 
 async function hydrateFromCloudGistOnBoot() {
-  const gistId = String(process.env.STATE_GIST_ID || '').trim();
-  const token = String(process.env.GITHUB_TOKEN || '').trim();
-  if (!gistId || !token) return;
+  const { gistId, token } = getCloudGistCreds();
+  if (!gistId || !token) return { ok: false, reason: 'No STATE_GIST_ID / GITHUB_TOKEN configured.' };
   try {
     const r = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
       headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'ChatkaroFoodHub/1.0' }
     });
-    if (!r.ok) return;
+    if (!r.ok) return { ok: false, reason: `GitHub Gist HTTP ${r.status}` };
     const j = await r.json();
     const raw = j.files?.['chatkaro-db-backup.json']?.content;
-    if (!raw) return;
-    const remoteDb = JSON.parse(raw);
+    if (!raw) return { ok: false, reason: 'Backup file empty in Gist.' };
+    const remoteDb = fixMojibakeDeep(JSON.parse(raw));
     if (remoteDb && Array.isArray(remoteDb.menu) && remoteDb.settings) {
-      db = { ...db, ...remoteDb, settings: { ...db.settings, ...remoteDb.settings } };
+      const def = createDefaultDb();
+      db = {
+        ...def,
+        ...remoteDb,
+        settings: { ...def.settings, ...db.settings, ...remoteDb.settings }
+      };
+      if (process.env.STATE_GIST_ID) db.settings.cloudBackupGistId = process.env.STATE_GIST_ID.trim();
+      if (process.env.GITHUB_TOKEN) db.settings.cloudBackupToken = process.env.GITHUB_TOKEN.trim();
       fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
       if (db.waSessionSnapshot && waGateway.restoreSessionSnapshot(db.waSessionSnapshot)) {
         waGateway.connect({ mode: db.waSettings?.mode || 'builtin' }).catch(() => {});
       }
       broadcast('state', getPublicSnapshot());
-      console.log('Hydrated live database from Cloud Gist backup!');
+      console.log('Hydrated live database, APIs, links & WhatsApp session from Cloud Gist!');
+      return { ok: true };
     }
-  } catch {}
+    return { ok: false, reason: 'Invalid backup structure.' };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
 }
 
 function saveDb() {
@@ -1350,7 +1390,11 @@ function getPublicSnapshot() {
       razorpayKeyId: db.settings.razorpayKeyId || process.env.RAZORPAY_KEY_ID || '',
       hasRazorpay: Boolean((db.settings.razorpayKeyId || process.env.RAZORPAY_KEY_ID) && (db.settings.razorpayKeySecret || process.env.RAZORPAY_KEY_SECRET)),
       hasPhonePeGateway: Boolean(db.settings.phonepeMerchantId && db.settings.phonepeSaltKey),
-      phonepeEnv: db.settings.phonepeEnv || 'sandbox'
+      phonepeEnv: db.settings.phonepeEnv || 'sandbox',
+      hotelLat: Number(db.settings.hotelLat || 21.0570),
+      hotelLng: Number(db.settings.hotelLng || 70.5310),
+      hotelRadiusMeters: Math.max(50, Number(db.settings.hotelRadiusMeters || 200)),
+      hasCloudBackup: Boolean(getCloudGistCreds().gistId && getCloudGistCreds().token)
     },
     menu: db.menu,
     ads: Array.isArray(db.ads) ? db.ads : [],
@@ -1391,6 +1435,45 @@ function httpsRequestJson(options, bodyStr = null) {
   });
 }
 
+function calcHaversineMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (v) => (v * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function verifyHotelGeofence(rawLoc) {
+  const hotelLat = Number(db.settings.hotelLat || 21.0570);
+  const hotelLng = Number(db.settings.hotelLng || 70.5310);
+  const maxMeters = Math.max(50, Number(db.settings.hotelRadiusMeters || 200));
+  if (!rawLoc || !Number.isFinite(Number(rawLoc.lat)) || !Number.isFinite(Number(rawLoc.lng))) {
+    return { ok: false, missingGps: true, distanceMeters: null, maxMeters };
+  }
+  const dist = Math.round(calcHaversineMeters(hotelLat, hotelLng, Number(rawLoc.lat), Number(rawLoc.lng)));
+  return { ok: dist <= maxMeters, missingGps: false, distanceMeters: dist, maxMeters };
+}
+
+function releaseTableForOrderIfDone(tableId) {
+  const tid = Number(tableId || 0);
+  if (!tid) return false;
+  const hasOtherActive = (db.orders || []).some(
+    (o) => !o.isFake && o.orderType === 'dine-in' && Number(o.tableId) === tid && o.status !== 'served' && o.status !== 'cancelled'
+  );
+  if (hasOtherActive) return false;
+  const tbl = (db.tables || []).find((t) => t.id === tid);
+  if (!tbl) return false;
+  tbl.status = 'available';
+  tbl.occupantName = '';
+  tbl.occupantEmail = '';
+  tbl.occupantPhone = '';
+  tbl.dishSummary = '';
+  tbl.distanceMeters = null;
+  tbl.updatedAt = Date.now();
+  return true;
+}
+
 function createOrderFromPayload(body, paymentOverride = {}) {
   const email = String(body.customerEmail || '').trim().toLowerCase();
   if (!email) throw new Error('Google login required before ordering.');
@@ -1422,6 +1505,53 @@ function createOrderFromPayload(body, paymentOverride = {}) {
   const etaMinutes = Number(body.etaMinutes || 18);
   const now = Date.now();
   const orderType = body.orderType === 'drive-through' ? 'parcel' : (body.orderType || 'dine-in');
+  const rawLoc = body.customerLocation && Number.isFinite(Number(body.customerLocation.lat)) && Number.isFinite(Number(body.customerLocation.lng))
+    ? { lat: Number(body.customerLocation.lat), lng: Number(body.customerLocation.lng) }
+    : null;
+
+  let hotelDistanceMeters = null;
+  if (orderType === 'dine-in' && !body.isWalkInWaiter && !body.isWhatsAppAiOrder) {
+    const geo = verifyHotelGeofence(rawLoc);
+    if (geo.missingGps) {
+      const err = new Error(`📍 Table / Dine-In order sirf Hotel par baith kar hota hai! Apna Location (GPS) ON karein ya Delivery / Parcel order chunein.`);
+      err.statusCode = 403;
+      err.code = 'GPS_REQUIRED';
+      throw err;
+    }
+    if (!geo.ok) {
+      const distLabel = geo.distanceMeters >= 1000 ? `${(geo.distanceMeters / 1000).toFixed(1)} km` : `${geo.distanceMeters}m`;
+      const err = new Error(`📍 Aap Hotel se ${distLabel} door hain (Dine-In Range: ${geo.maxMeters}m). Table book sirf Hotel par ho sakta hai — aap Delivery ya Parcel order kar sakte hain!`);
+      err.statusCode = 403;
+      err.code = 'OUTSIDE_HOTEL';
+      throw err;
+    }
+    hotelDistanceMeters = geo.distanceMeters;
+  }
+
+  const cleanPhone10 = String(body.customerPhone || '').replace(/\D/g, '').slice(-10);
+  if (orderType === 'dine-in' && body.tableId && !body.isWalkInWaiter) {
+    const reqTid = Number(body.tableId);
+    const tbl = db.tables.find((t) => t.id === reqTid);
+    if (tbl && tbl.status === 'occupied') {
+      const sameEmail = tbl.occupantEmail && tbl.occupantEmail === email;
+      const samePhone = cleanPhone10 && tbl.occupantPhone && tbl.occupantPhone === cleanPhone10;
+      if (!sameEmail && !samePhone) {
+        const err = new Error(`🔒 ${tbl.label} abhi ${tbl.occupantName || 'kisi guest'} ke liye BOOK hai! Jab tak unka order complete/final nahi hota, koi doosra customer ise book nahi kar sakta.`);
+        err.statusCode = 409;
+        throw err;
+      }
+    }
+    const activeTableOrder = db.orders.find((o) =>
+      !o.isFake && o.orderType === 'dine-in' && Number(o.tableId) === reqTid &&
+      o.status !== 'served' && o.status !== 'cancelled' &&
+      o.customerEmail !== email && (!cleanPhone10 || String(o.customerPhone || '').slice(-10) !== cleanPhone10)
+    );
+    if (activeTableOrder) {
+      const err = new Error(`🔒 Table ${reqTid} par abhi active order (#${activeTableOrder.id}) chal raha hai! Complete hone ke baad hi book hoga.`);
+      err.statusCode = 409;
+      throw err;
+    }
+  }
 
   const rawAddr = body.deliveryAddress && typeof body.deliveryAddress === 'object' ? body.deliveryAddress : null;
   const structuredAddr = rawAddr
@@ -1437,9 +1567,6 @@ function createOrderFromPayload(body, paymentOverride = {}) {
   const formattedAddr = structuredAddr
     ? [structuredAddr.house, structuredAddr.area, structuredAddr.landmark ? (/^near\b/i.test(structuredAddr.landmark) ? structuredAddr.landmark : `Near ${structuredAddr.landmark}`) : '', `${structuredAddr.city} ${structuredAddr.pincode}`.trim()].filter(Boolean).join(', ')
     : '';
-  const rawLoc = body.customerLocation && Number.isFinite(Number(body.customerLocation.lat)) && Number.isFinite(Number(body.customerLocation.lng))
-    ? { lat: Number(body.customerLocation.lat), lng: Number(body.customerLocation.lng) }
-    : null;
 
   const order = {
     id: 'CFH-' + Math.floor(1000 + Math.random() * 9000),
@@ -1451,6 +1578,7 @@ function createOrderFromPayload(body, paymentOverride = {}) {
     detail: String(body.detail || formattedAddr || '').trim(),
     deliveryAddress: structuredAddr,
     customerLocation: rawLoc,
+    hotelDistanceMeters,
     items,
     subtotal,
     discountAmt,
@@ -1503,6 +1631,8 @@ function createOrderFromPayload(body, paymentOverride = {}) {
       tbl.status = 'occupied';
       tbl.occupantName = order.customerName;
       tbl.occupantEmail = email;
+      tbl.occupantPhone = cleanPhone10 || order.customerPhone || '';
+      tbl.distanceMeters = hotelDistanceMeters;
       tbl.dishSummary = items.map((i) => `${i.qty}× ${i.name}`).slice(0, 2).join(', ');
       tbl.updatedAt = now;
     }
@@ -1512,11 +1642,18 @@ function createOrderFromPayload(body, paymentOverride = {}) {
     broadcast('waiter-new-order', { order });
   } else if (order.orderType === 'delivery' || order.orderType === 'parcel') {
     broadcast('delivery-new-order', { order });
+    if (order.orderType === 'parcel') broadcast('waiter-new-order', { order });
   }
-  sendOrderBillEmail(order).catch(() => {});
-  if ((db.waSettings?.autoSendBills !== false) && waGateway.status === 'ready' && isValidIndianPhone(order.customerPhone)) {
+  // Send Gmail bill if real Gmail address (or phone matches a Gmail customer)
+  const billEmailAddr = (!order.customerEmail.endsWith('@whatsapp.chatkaro') && !order.customerEmail.endsWith('@chatkaro-walkin.local'))
+    ? order.customerEmail
+    : (Object.values(db.customers || {}).find((c) => cleanPhone10 && String(c.phone || '').endsWith(cleanPhone10) && c.email?.includes('@gmail'))?.email || '');
+  if (billEmailAddr) {
+    sendOrderBillEmail({ ...order, customerEmail: billEmailAddr }).catch(() => {});
+  }
+  if ((db.waSettings?.autoSendBills !== false) && (waGateway.status === 'ready' || (waGateway.status === 'connecting' && waGateway.hasSavedSession())) && isValidIndianPhone(order.customerPhone)) {
     const itemLines = items.map((i) => `• ${i.qty}x ${i.name} — ₹${i.price * i.qty}`).join('\n');
-    const waBill = `🍲 *${db.settings.restaurantName} — Official Bill*\nOrder *#${order.id}* (${order.orderType.toUpperCase()}${order.tableId ? ` • Table ${order.tableId}` : ''})\n\n${itemLines}\n\n💰 *Total:* ₹${order.total}${order.discount ? ` (Saved ₹${order.discount})` : ''}\n💳 Mode: ${(order.paymentMethod || 'cash').toUpperCase()}\n\n🙏 Dhanyawad *${order.customerName}*! Live order status dekhein:\nhttps://chatkara-28df.onrender.com`;
+    const waBill = `🍲 *${db.settings.restaurantName} — Official Bill*\nOrder *#${order.id}* (${order.orderType.toUpperCase()}${order.tableId ? ` • Table ${order.tableId}` : ''})\n\n${itemLines}\n\n💰 *Total:* ₹${order.total}${order.discountAmt ? ` (Saved ₹${order.discountAmt})` : ''}\n💳 Mode: ${(order.paymentMethod || 'cash').toUpperCase()}\n\n🙏 Dhanyawad *${order.customerName}*! Live order status dekhein:\nhttps://chatkara-28df.onrender.com`;
     waGateway.sendText(order.customerPhone, waBill, { type: 'bill', toName: order.customerName }).catch(() => {});
   }
   return order;
@@ -2567,6 +2704,7 @@ const server = http.createServer(async (req, res) => {
         orderType: body.orderType || 'dine-in',
         tableId,
         detail: String(body.detail || `Waiter Take-Order: ${body.waiterName || 'Waiter'}`).trim(),
+        isWalkInWaiter: true,
         items,
         etaMinutes: 15
       }, { paymentMethod: 'cod', paymentStatus: 'cod' });
@@ -2691,8 +2829,32 @@ const server = http.createServer(async (req, res) => {
         avatarUrl: prof?.avatarUrl || ''
       };
       if (body.markPaid) ord.paymentStatus = 'paid';
+      if (ord.tableId) releaseTableForOrderIfDone(ord.tableId);
       recalculateTopAndBroadcast();
       return sendJson(res, 200, { ok: true, order: ord });
+    }
+
+    if (pathname === '/api/waiter/free-table' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireStaffOrAdmin(req, body)) return sendJson(res, 401, { error: 'Staff PIN required.' });
+      const tid = Number(body.tableId || 0);
+      const tbl = db.tables.find((t) => t.id === tid);
+      if (!tbl) return sendJson(res, 404, { error: 'Table not found.' });
+      const activeOrd = (db.orders || []).find(
+        (o) => !o.isFake && o.orderType === 'dine-in' && Number(o.tableId) === tid && o.status !== 'served' && o.status !== 'cancelled'
+      );
+      if (activeOrd && !body.force) {
+        return sendJson(res, 409, { error: `Table ${tid} par abhi active order #${activeOrd.id} chal raha hai! Pehle order Serve karein.` });
+      }
+      tbl.status = 'available';
+      tbl.occupantName = '';
+      tbl.occupantEmail = '';
+      tbl.occupantPhone = '';
+      tbl.dishSummary = '';
+      tbl.distanceMeters = null;
+      tbl.updatedAt = Date.now();
+      recalculateTopAndBroadcast();
+      return sendJson(res, 200, { ok: true, tables: db.tables });
     }
 
     if (pathname.startsWith('/api/orders/') && pathname.endsWith('/rate-staff') && req.method === 'POST') {
@@ -2992,28 +3154,84 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, method: resMail.method });
     }
 
-    // Table Check-in
+    // Table Check-in (Strict Hotel Geofence + Strict Single-Guest Lock Until Order Final)
     if (pathname === '/api/tables/checkin' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const tableId = Number(body.tableId);
       const email = String(body.email || '').trim().toLowerCase();
+      const phone10 = String(body.phone || db.customers?.[email]?.phone || '').replace(/\D/g, '').slice(-10);
       const name = String(body.name || 'Guest').trim();
       const action = body.action || 'occupy';
 
-      db.tables.forEach((t) => {
-        if (email && t.occupantEmail === email) {
-          t.status = 'available'; t.occupantName = ''; t.occupantEmail = ''; t.dishSummary = ''; t.updatedAt = Date.now();
-        }
-      });
       const table = db.tables.find((t) => t.id === tableId);
       if (!table) return sendJson(res, 404, { error: 'Table not found' });
 
       if (action === 'occupy') {
-        table.status = 'occupied'; table.occupantName = name; table.occupantEmail = email;
-        table.dishSummary = body.dishSummary || 'Browsing menu...'; table.updatedAt = Date.now();
+        const isAdminReq = requireAdmin(req, body);
+        let geoDist = null;
+        if (!isAdminReq) {
+          const geo = verifyHotelGeofence(body.customerLocation);
+          if (geo.missingGps) {
+            return sendJson(res, 403, {
+              code: 'GPS_REQUIRED',
+              error: '📍 Table book karne ke liye Hotel par apna Location (GPS) ON karein! Door se aap Delivery ya Parcel order kar sakte hain.'
+            });
+          }
+          if (!geo.ok) {
+            const distLabel = geo.distanceMeters >= 1000 ? `${(geo.distanceMeters / 1000).toFixed(1)} km` : `${geo.distanceMeters}m`;
+            return sendJson(res, 403, {
+              code: 'OUTSIDE_HOTEL',
+              distanceMeters: geo.distanceMeters,
+              maxMeters: geo.maxMeters,
+              error: `📍 Aap Hotel se ${distLabel} door hain (Table Booking Range: ${geo.maxMeters}m). Hotel par aakar Table book karein — abhi aap Delivery ya Parcel kar sakte hain!`
+            });
+          }
+          geoDist = geo.distanceMeters;
+        }
+
+        if (table.status === 'occupied') {
+          const sameUser = (email && table.occupantEmail === email) || (phone10 && table.occupantPhone === phone10);
+          if (!sameUser) {
+            return sendJson(res, 409, {
+              error: `🔒 ${table.label} abhi ${table.occupantName || 'kisi guest'} ke liye BOOK hai! Jab tak unka order complete/final nahi hota, koi doosra customer ise book nahi kar sakta.`
+            });
+          }
+        }
+        const activeOnTable = db.orders.find((o) =>
+          !o.isFake && o.orderType === 'dine-in' && Number(o.tableId) === tableId &&
+          o.status !== 'served' && o.status !== 'cancelled' &&
+          o.customerEmail !== email && (!phone10 || String(o.customerPhone || '').slice(-10) !== phone10)
+        );
+        if (activeOnTable) {
+          return sendJson(res, 409, {
+            error: `🔒 ${table.label} par abhi active order (#${activeOnTable.id}) chal raha hai! Complete hone ke baad hi book hoga.`
+          });
+        }
+
+        db.tables.forEach((t) => {
+          if (t.id !== tableId && ((email && t.occupantEmail === email) || (phone10 && t.occupantPhone === phone10))) {
+            t.status = 'available'; t.occupantName = ''; t.occupantEmail = ''; t.occupantPhone = ''; t.dishSummary = ''; t.distanceMeters = null; t.updatedAt = Date.now();
+          }
+        });
+
+        table.status = 'occupied'; table.occupantName = name; table.occupantEmail = email; table.occupantPhone = phone10;
+        table.distanceMeters = geoDist;
+        table.dishSummary = body.dishSummary || 'Seated at Hotel • Ordering'; table.updatedAt = Date.now();
         if (db.customers[email]) db.customers[email].tableId = tableId;
-      } else if (db.customers[email]) {
-        db.customers[email].tableId = null;
+      } else {
+        const isSameUser = (email && table.occupantEmail === email) || (phone10 && table.occupantPhone === phone10);
+        const isAdminOrStaff = requireAdmin(req, body) || requireStaffOrAdmin(req, body);
+        if (table.status === 'occupied' && !isSameUser && !isAdminOrStaff) {
+          return sendJson(res, 403, { error: 'Sirf table book karne wala guest ya Waiter/Admin hi table khali kar sakta hai.' });
+        }
+        const activeOnTable = db.orders.find((o) =>
+          !o.isFake && o.orderType === 'dine-in' && Number(o.tableId) === tableId && o.status !== 'served' && o.status !== 'cancelled'
+        );
+        if (activeOnTable && !isAdminOrStaff) {
+          return sendJson(res, 409, { error: `Order #${activeOnTable.id} abhi complete/served nahi hua hai — serve hone par table automatic khali hogi!` });
+        }
+        table.status = 'available'; table.occupantName = ''; table.occupantEmail = ''; table.occupantPhone = ''; table.dishSummary = ''; table.distanceMeters = null; table.updatedAt = Date.now();
+        if (db.customers[email]) db.customers[email].tableId = null;
       }
       recalculateTopAndBroadcast();
       return sendJson(res, 200, { tables: db.tables });
@@ -3251,6 +3469,9 @@ const server = http.createServer(async (req, res) => {
           const mins = Math.max(0, Number(body.etaMinutes));
           order.etaMinutes = mins; order.etaEndsAt = Date.now() + mins * 60000;
         }
+      }
+      if ((order.status === 'served' || order.status === 'cancelled') && order.tableId) {
+        releaseTableForOrderIfDone(order.tableId);
       }
       recalculateTopAndBroadcast();
       return sendJson(res, 200, { order });
@@ -4172,15 +4393,21 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
       [
         'restaurantName', 'ownerName', 'staffPin', 'smtpUser', 'openHoursText', 'announcement', 'dailyDeal', 'phone', 'priceRange',
         'instagramHandle', 'instagramReels',
-        'bgMusicUrl', 'bgMusicTitle', 'bgVideoUrl', 'apkDownloadUrl',
+        'bgMusicUrl', 'bgMusicTitle', 'bgVideoUrl', 'apkDownloadUrl', 'deliveryApkUrl', 'waiterApkUrl',
         'address', 'plusCode', 'googleClientId', 'googlePlaceId',
         'merchantUpiId', 'razorpayKeyId',
-        'phonepeMerchantId', 'phonepeSaltIndex', 'phonepeEnv'
+        'phonepeMerchantId', 'phonepeSaltIndex', 'phonepeEnv',
+        'cloudBackupGistId'
       ].forEach((k) => {
         if (s[k] !== undefined) db.settings[k] = String(s[k]).trim();
       });
+      if (s.hotelLat !== undefined && Number.isFinite(Number(s.hotelLat))) db.settings.hotelLat = Number(s.hotelLat);
+      if (s.hotelLng !== undefined && Number.isFinite(Number(s.hotelLng))) db.settings.hotelLng = Number(s.hotelLng);
+      if (s.hotelRadiusMeters !== undefined && Number.isFinite(Number(s.hotelRadiusMeters))) {
+        db.settings.hotelRadiusMeters = Math.max(50, Math.min(5000, Number(s.hotelRadiusMeters)));
+      }
       // Preserve secrets unless non-empty replacement value is sent
-      ['geminiApiKey', 'razorpayKeySecret', 'phonepeSaltKey', 'googlePlacesApiKey', 'smtpPass', 'resendApiKey'].forEach((k) => {
+      ['geminiApiKey', 'razorpayKeySecret', 'phonepeSaltKey', 'googlePlacesApiKey', 'smtpPass', 'resendApiKey', 'cloudBackupToken'].forEach((k) => {
         if (s[k] !== undefined && String(s[k]).trim() !== '') {
           db.settings[k] = String(s[k]).trim();
         }
@@ -4206,6 +4433,52 @@ function pushShopNotification({ type = 'offer', title, body, dishId = '', image 
         );
       }
       return sendJson(res, 200, { ok: true, state: getPublicSnapshot() });
+    }
+
+    if (pathname === '/api/admin/cloud-setup' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      const token = String(body.githubToken || getCloudGistCreds().token || '').trim();
+      let gistId = String(body.gistId || getCloudGistCreds().gistId || '').trim();
+      if (!token) return sendJson(res, 400, { error: 'GitHub Personal Access Token (gist scope) required!' });
+      if (!gistId) {
+        const createRes = await fetch('https://api.github.com/gists', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'User-Agent': 'ChatkaroFoodHub/1.0',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            description: 'Chatkaro Food Hub Auto Cloud Backup (Settings, APIs, WhatsApp Session & Orders)',
+            public: false,
+            files: { 'chatkaro-db-backup.json': { content: JSON.stringify(db) } }
+          })
+        });
+        const cj = await createRes.json().catch(() => ({}));
+        if (!createRes.ok || !cj.id) {
+          return sendJson(res, 400, { error: cj.message || `GitHub Gist creation failed (${createRes.status})` });
+        }
+        gistId = cj.id;
+      }
+      db.settings.cloudBackupGistId = gistId;
+      db.settings.cloudBackupToken = token;
+      saveDb();
+      const pushRes = await syncDbToCloudGist(true);
+      return sendJson(res, 200, { ok: true, gistId, synced: Boolean(pushRes.synced), state: getPublicSnapshot() });
+    }
+
+    if (pathname === '/api/admin/cloud-sync' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!requireAdmin(req, body)) return sendJson(res, 401, { error: 'Unauthorized.' });
+      if (body.mode === 'pull') {
+        const pullRes = await hydrateFromCloudGistOnBoot();
+        if (!pullRes.ok) return sendJson(res, 400, { error: pullRes.reason || 'Cloud pull failed.' });
+        return sendJson(res, 200, { ok: true, mode: 'pull', state: getPublicSnapshot() });
+      }
+      const pushRes = await syncDbToCloudGist(true);
+      if (!pushRes.synced) return sendJson(res, 400, { error: 'Cloud Gist not configured yet! Set Gist ID + GitHub Token first.' });
+      return sendJson(res, 200, { ok: true, mode: 'push' });
     }
 
     // ================= OPENWA WHATSAPP GATEWAY & ANALYTICS =================
