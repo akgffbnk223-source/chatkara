@@ -3442,7 +3442,10 @@ const server = http.createServer(async (req, res) => {
 
       const isAdmin = requireAdmin(req, body);
       const callerEmail = String(body.customerEmail || '').trim().toLowerCase();
-      if (!isAdmin && (!callerEmail || callerEmail !== order.customerEmail)) {
+      const callerPhone10 = String(body.customerPhone || db.customers?.[callerEmail]?.phone || '').replace(/\D/g, '').slice(-10);
+      const ordPhone10 = String(order.customerPhone || '').replace(/\D/g, '').slice(-10);
+      const isSameCustomer = Boolean((callerEmail && callerEmail === order.customerEmail) || (callerPhone10.length === 10 && ordPhone10 === callerPhone10));
+      if (!isAdmin && !isSameCustomer) {
         return sendJson(res, 403, { error: 'Unauthorized.' });
       }
       if (body.items && Array.isArray(body.items) && body.items.length > 0) {
