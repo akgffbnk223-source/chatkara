@@ -84,12 +84,12 @@ function createDefaultDb() {
       announcement: '🌿 100% Pure Vegetarian • 🕒 12:00 PM–3:00 PM & 6:00 PM–11:50 PM (Break 3–6 PM)',
       dailyDeal: '🔥 Today’s Combo Deal: Classic Masala Dosa + Cold Coffee = ₹149! Use WELCOME5 for extra 5% OFF.',
       brandTheme: {
-        preset: 'greenrush-3d',
-        primary: '#dc2626',
-        accent: '#fbbf24',
-        bg: '#141414',
-        surface: '#1d1d20',
-        text: '#f9fafb',
+        preset: 'chatkaro-mart',
+        primary: '#0b4a42',
+        accent: '#b45309',
+        bg: '#ffffff',
+        surface: '#ffffff',
+        text: '#0f172a',
         fxEnabled: true
       }
     },
@@ -288,6 +288,12 @@ function loadDb() {
       if (!parsed.mapPhotos) parsed.mapPhotos = def.mapPhotos;
       if (!parsed.settings) parsed.settings = def.settings;
       if (!parsed.settings.brandTheme) parsed.settings.brandTheme = def.settings.brandTheme;
+      if (!parsed.settings.shopUiV26Applied) {
+        if (!parsed.settings.brandTheme || parsed.settings.brandTheme.preset === 'greenrush-3d') {
+          parsed.settings.brandTheme = { ...def.settings.brandTheme };
+        }
+        parsed.settings.shopUiV26Applied = true;
+      }
       if (!parsed.settings.dailyDeal) parsed.settings.dailyDeal = def.settings.dailyDeal;
       ['ownerName', 'staffPin', 'smtpUser', 'smtpPass', 'resendApiKey', 'merchantUpiId', 'razorpayKeyId', 'razorpayKeySecret', 'phonepeMerchantId', 'phonepeSaltKey', 'phonepeSaltIndex', 'phonepeEnv', 'bgMusicEnabled', 'bgMusicUrl', 'bgMusicVideoId', 'bgMusicPlaylistId', 'bgMusicTitle', 'bgVideoEnabled', 'bgVideoUrl', 'bgVideoVideoId', 'bgVideoPlaylistId', 'apkDownloadUrl', 'instagramHandle', 'instagramReels', 'hotelLat', 'hotelLng', 'hotelRadiusMeters', 'cloudBackupGistId', 'cloudBackupToken'].forEach((k) => {
         if (parsed.settings[k] === undefined) parsed.settings[k] = def.settings[k];

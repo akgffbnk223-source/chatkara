@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -37,6 +37,11 @@
         </span>
       </a>
 
+      <form class="shop-hdr-search" id="headerSearchForm" role="search">
+        <input type="search" id="headerMenuSearch" placeholder="Search paneer, kaju, dosa, thali..." aria-label="Search dishes in shop" />
+        <button type="submit" class="shop-hdr-search-btn" id="headerSearchBtn">Search</button>
+      </form>
+
       <nav class="nav-links hidden" id="navLinks" aria-label="Secondary links"></nav>
 
       <div class="header-actions">
@@ -59,12 +64,12 @@
   </header>
 
   <main>
-    <!-- Hero Section with Ambient Particle Canvas -->
-    <section class="hero" id="home">
+    <!-- Hero Section: Modern Shop Bento Mosaic -->
+    <section class="hero shop-hero" id="home">
       <canvas id="heroFxCanvas" class="hero-fx-canvas" aria-hidden="true"></canvas>
       <div class="hero-bg-pattern" aria-hidden="true"></div>
-      <div class="container hero-grid">
-        <div class="hero-content">
+      <div class="container shop-hero-bento">
+        <div class="hero-content shop-hero-main">
           <div class="hero-badges">
             <span class="badge badge-veg shimmer-badge"><span class="veg-dot"></span> 100% Pure Veg</span>
             <span class="badge badge-rating" id="heroRatingBadge">⭐ 4.9 <span>(113 Reviews)</span></span>
@@ -79,7 +84,8 @@
           <p class="hero-meta-line">🍽️ Dine-In | 🚗 Drive-Through | 📦 No-Contact Delivery | 🅿️ Free Parking</p>
 
           <div class="hero-ctas">
-            <a href="#menu" class="btn btn-primary btn-lg glow-btn">Explore Menu &amp; Order</a>
+            <a href="#menu" class="btn btn-primary btn-lg glow-btn">Shop Menu &amp; Order</a>
+            <a href="#live-hub" class="btn btn-outline btn-lg">🪑 Book Table</a>
           </div>
 
           <div class="my-live-banner hidden" id="myLiveOrderBanner">
@@ -95,8 +101,8 @@
           </div>
         </div>
 
-        <!-- Pure Clean Hero Video & Dish Ad Showcase (Zero Buttons, Zero Text, Always Muted) -->
-        <div class="hero-visual">
+        <!-- Right Bento Column: Live Kitchen Ad Stage + 2 Shop Feature Tiles -->
+        <div class="hero-visual shop-hero-side">
           <div class="platter-card hero-pure-ad-card">
             <div class="hero-ad-stage" id="heroAdStage" aria-label="Live dish and video ads">
               <img id="heroAdImgPrev" class="hero-ad-img-prev" src="assets/veg-angara.jpg" alt="" aria-hidden="true" />
@@ -108,6 +114,61 @@
               <div class="hero-ad-progress-track">
                 <div class="hero-ad-progress-fill" id="heroAdProgress"></div>
               </div>
+            </div>
+          </div>
+          <div class="shop-hero-mini-row">
+            <a href="#bestDealsBand" class="shop-mini-promo teal">
+              <span class="shop-mini-tag">15% OFF</span>
+              <strong>Best Deals</strong>
+              <small>Kaju, Paneer &amp; Dosas</small>
+            </a>
+            <a href="#live-hub" class="shop-mini-promo warm">
+              <span class="shop-mini-tag">LIVE GPS</span>
+              <strong>Book Table</strong>
+              <small>Instant Waiter Bell</small>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Deep Forest-Teal Featured Deals Band (Modern E-Commerce Shop Aesthetic) -->
+    <section class="section shop-deals-band-section" id="bestDealsBand" aria-label="Weekly Best Deals">
+      <div class="container">
+        <div class="shop-deals-band">
+          <div class="shop-deals-head">
+            <div>
+              <h2>🔥 Pure Veg Best Deals</h2>
+              <p class="shop-deals-sub">Talala's fresh hot bestsellers with instant M.R.P. &amp; AI loyalty savings</p>
+            </div>
+            <div class="shop-deals-timer">
+              <span>Live Kitchen</span>
+              <span class="deal-time-pill">12–3 PM</span>
+              <span class="deal-time-pill">6–11:50 PM</span>
+            </div>
+          </div>
+
+          <div class="shop-deal-chips" id="bestDealsChips">
+            <button type="button" class="deal-chip active" data-deal-filter="all">⭐ All Best Deals</button>
+            <button type="button" class="deal-chip" data-deal-filter="under150">💸 Under ₹150</button>
+            <button type="button" class="deal-chip" data-deal-filter="kaju-cheese">🧀 Kaju &amp; Cheese</button>
+            <button type="button" class="deal-chip" data-deal-filter="dosa-chinese">🥞 Dosas &amp; Chinese</button>
+          </div>
+
+          <div class="shop-deals-grid" id="bestDealsGrid"></div>
+
+          <div class="shop-val-strip">
+            <div class="shop-val-card">
+              <span>🤖 24×7 AI Waiter</span>
+              <strong>Order via Chat &amp; Earn VIP 20% OFF</strong>
+            </div>
+            <div class="shop-val-card">
+              <span>🪑 Strict Table Lock</span>
+              <strong>Booked tables stay reserved until served</strong>
+            </div>
+            <div class="shop-val-card">
+              <span>📦 Hot Sealed Parcel</span>
+              <strong>Fast pickup &amp; live GPS rider tracking</strong>
             </div>
           </div>
         </div>
@@ -941,16 +1002,40 @@
       </div>
 
       <div id="adminDashboard" class="acru-shell hidden">
+        <!-- Mobile Fintech App Header (Visible on Phone <= 780px) -->
+        <div class="mob-adm-topbar" id="mobAdmTopbar">
+          <button type="button" class="mob-adm-ico-btn" id="admMobSettingsBtn" title="Gateways &amp; Settings" aria-label="Settings">⚙️</button>
+          <span class="mob-adm-title" id="admMobTitle">Home</span>
+          <button type="button" class="mob-adm-ico-btn" id="admMobCloseBtn" title="Close Admin" aria-label="Close">✕</button>
+        </div>
+        <!-- Mobile Quick All-Tabs Strip (Visible on Phone <= 780px) -->
+        <div class="mob-adm-tabstrip" id="mobAdmTabStrip" aria-label="All Admin Sections">
+          <button type="button" class="mob-adm-chip active" data-atab="sales">🏠 Home</button>
+          <button type="button" class="mob-adm-chip" data-atab="orders">📋 Orders</button>
+          <button type="button" class="mob-adm-chip" data-atab="menu">🍽️ Menu</button>
+          <button type="button" class="mob-adm-chip" data-atab="whatsapp">📲 OpenWA</button>
+          <button type="button" class="mob-adm-chip" data-atab="ai">🤖 AI Chats</button>
+          <button type="button" class="mob-adm-chip" data-atab="tables">🪑 Tables</button>
+          <button type="button" class="mob-adm-chip" data-atab="staff">🏆 Staff</button>
+          <button type="button" class="mob-adm-chip" data-atab="ads">🎬 Ads</button>
+          <button type="button" class="mob-adm-chip" data-atab="photos">📸 Photos</button>
+          <button type="button" class="mob-adm-chip" data-atab="reviews">⭐ Reviews</button>
+          <button type="button" class="mob-adm-chip" data-atab="chat">💬 Chat</button>
+          <button type="button" class="mob-adm-chip" data-atab="apps">📱 Apps</button>
+          <button type="button" class="mob-adm-chip" data-atab="colors">⚙️ Settings</button>
+        </div>
+
         <aside class="acru-sidebar" id="acruSidebar">
           <div class="acru-brand">
-            <span class="acru-logo-mark">🍲</span>
+            <span class="acru-logo-mark">🏪</span>
             <div class="acru-brand-txt">
-              <strong>CHATKARO</strong>
-              <small>Owner Suite</small>
+              <strong>Chatkaro</strong>
+              <small>Shops Suite</small>
             </div>
           </div>
 
           <nav class="acru-nav" id="adminTabs" aria-label="Admin Navigation">
+            <div class="acru-nav-section-lbl">MENU</div>
             <button type="button" class="acru-nav-item active" data-atab="sales">
               <span class="acru-nav-ico">⊞</span>
               <span class="acru-nav-lbl">Dashboard</span>
@@ -962,7 +1047,7 @@
             </button>
             <button type="button" class="acru-nav-item" data-atab="menu">
               <span class="acru-nav-ico">🍽️</span>
-              <span class="acru-nav-lbl">Menu Manager</span>
+              <span class="acru-nav-lbl">Products / Menu</span>
             </button>
             <button type="button" class="acru-nav-item" data-atab="ads">
               <span class="acru-nav-ico">🎬</span>
@@ -972,6 +1057,28 @@
               <span class="acru-nav-ico">🪑</span>
               <span class="acru-nav-lbl">Tables &amp; Guests</span>
             </button>
+            <button type="button" class="acru-nav-item" data-atab="chat">
+              <span class="acru-nav-ico">💬</span>
+              <span class="acru-nav-lbl">Customer Care</span>
+            </button>
+
+            <div class="acru-nav-section-lbl">BUSINESS</div>
+            <button type="button" class="acru-nav-item" data-atab="whatsapp">
+              <span class="acru-nav-ico">📲</span>
+              <span class="acru-nav-lbl">OpenWA WA</span>
+            </button>
+            <button type="button" class="acru-nav-item" data-atab="ai">
+              <span class="acru-nav-ico">🤖</span>
+              <span class="acru-nav-lbl">AI Chats &amp; Perks</span>
+            </button>
+            <button type="button" class="acru-nav-item" data-atab="staff">
+              <span class="acru-nav-ico">🏆</span>
+              <span class="acru-nav-lbl">Staff &amp; Ranks</span>
+            </button>
+            <button type="button" class="acru-nav-item" data-atab="apps">
+              <span class="acru-nav-ico">📱</span>
+              <span class="acru-nav-lbl">Apps &amp; APKs</span>
+            </button>
             <button type="button" class="acru-nav-item" data-atab="photos">
               <span class="acru-nav-ico">📸</span>
               <span class="acru-nav-lbl">Maps Photos</span>
@@ -979,26 +1086,6 @@
             <button type="button" class="acru-nav-item" data-atab="reviews">
               <span class="acru-nav-ico">⭐</span>
               <span class="acru-nav-lbl">Reviews Sync</span>
-            </button>
-            <button type="button" class="acru-nav-item" data-atab="chat">
-              <span class="acru-nav-ico">💬</span>
-              <span class="acru-nav-lbl">Lounge Chat</span>
-            </button>
-            <button type="button" class="acru-nav-item" data-atab="apps">
-              <span class="acru-nav-ico">📱</span>
-              <span class="acru-nav-lbl">Apps &amp; APKs</span>
-            </button>
-            <button type="button" class="acru-nav-item" data-atab="staff">
-              <span class="acru-nav-ico">🏆</span>
-              <span class="acru-nav-lbl">Staff &amp; Ranks</span>
-            </button>
-            <button type="button" class="acru-nav-item" data-atab="ai">
-              <span class="acru-nav-ico">🤖</span>
-              <span class="acru-nav-lbl">AI Chats &amp; Perks</span>
-            </button>
-            <button type="button" class="acru-nav-item" data-atab="whatsapp">
-              <span class="acru-nav-ico">📲</span>
-              <span class="acru-nav-lbl">OpenWA WA</span>
             </button>
             <button type="button" class="acru-nav-item" data-atab="colors">
               <span class="acru-nav-ico">⚙️</span>
@@ -1008,9 +1095,9 @@
 
           <div class="acru-sidebar-footer">
             <div class="acru-pro-card">
-              <div class="acru-pro-ico">⚡</div>
-              <strong>Real-Time Sync Active</strong>
-              <p>Zero fake tables or orders. Only verified live data shown.</p>
+              <div class="acru-pro-ico">🚀</div>
+              <strong>Live Cloud Sync Active</strong>
+              <p>Real orders, OpenWA &amp; Gemini AI connected 24×7.</p>
               <button type="button" class="acru-dark-btn" id="lockAdminBtn">🔒 Lock Panel</button>
             </div>
             <button type="button" class="acru-collapse-btn" id="acruCollapseBtn">« Collapse sidebar</button>
@@ -1019,11 +1106,14 @@
 
         <div class="acru-main">
           <header class="acru-topbar">
+            <h3 class="acru-top-heading" id="acruTopTitle">Dashboard</h3>
             <div class="acru-search-box">
               <span>🔍</span>
-              <input type="search" id="adminQuickSearch" placeholder="Quick search orders, dishes, parcels..." />
+              <input type="search" id="adminQuickSearch" placeholder="Search orders, dishes, parcels..." />
             </div>
             <div class="acru-topbar-right">
+              <button type="button" class="acru-top-badge-btn purple" id="admTopAiBtn" title="AI Chats &amp; Perks">🤖</button>
+              <button type="button" class="acru-top-badge-btn blue" id="admTopWaBtn" title="OpenWA Notifications &amp; Alerts">🔔</button>
               <button type="button" class="acru-icon-circle" id="admTopRefreshBtn" title="Refresh Analytics">↻</button>
               <button type="button" class="acru-icon-circle" id="admTopSettingsBtn" title="Gateways &amp; Settings">⚙️</button>
               <div class="acru-owner-pill">
@@ -1054,6 +1144,15 @@
             <div id="adminTabWhatsapp" class="admin-tab-pane hidden"></div>
             <div id="adminTabColors" class="admin-tab-pane hidden"></div>
           </div>
+
+          <!-- Mobile Fintech Bottom Navigation (Visible on Phone <= 780px) -->
+          <nav class="mob-adm-bottom-nav" id="mobAdmBottomNav" aria-label="Mobile Admin Tabs">
+            <button type="button" class="mob-adm-nav-btn active" data-atab="sales"><span>🏠</span><small>Home</small></button>
+            <button type="button" class="mob-adm-nav-btn" data-atab="orders"><span>📋</span><small>Orders</small></button>
+            <button type="button" class="mob-adm-nav-btn" data-atab="menu"><span>🍽️</span><small>Menu</small></button>
+            <button type="button" class="mob-adm-nav-btn" data-atab="whatsapp"><span>📲</span><small>OpenWA</small></button>
+            <button type="button" class="mob-adm-nav-btn" data-atab="ai"><span>🤖</span><small>AI</small></button>
+          </nav>
         </div>
       </div>
     </div>

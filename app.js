@@ -3,7 +3,7 @@
   const API_BASE = isHttp ? '' : null;
 
   const appState = {
-    theme: localStorage.getItem('chatkaro_theme') || 'dark',
+    theme: localStorage.getItem('chatkaro_theme') || 'light',
     userOverrideTheme: localStorage.getItem('chatkaro_user_theme_override') === '1',
     user: JSON.parse(localStorage.getItem('chatkaro_user') || 'null'),
     adminToken: sessionStorage.getItem('chatkaro_admin_token') || '',
@@ -38,12 +38,12 @@
       hasGeminiKey: false,
       lastMapsSyncAt: Date.now(),
       brandTheme: {
-        preset: 'greenrush-3d',
-        primary: '#dc2626',
-        accent: '#fbbf24',
-        bg: '#141414',
-        surface: '#1d1d20',
-        text: '#f9fafb',
+        preset: 'chatkaro-mart',
+        primary: '#0b4a42',
+        accent: '#b45309',
+        bg: '#ffffff',
+        surface: '#ffffff',
+        text: '#0f172a',
         fxEnabled: true
       }
     },
@@ -395,9 +395,10 @@
 
   // ================= LIVE BRAND THEME & DARK/WHITE TOGGLE =================
   const COLOR_PRESETS = {
-    'greenrush-3d': { label: 'GreenRush 3D Crimson', mode: 'dark', primary: '#dc2626', accent: '#fbbf24', bg: '#141414', surface: '#1d1d20', text: '#f9fafb' },
+    'chatkaro-mart': { label: 'Chatkaro Mart Shop (Teal + Light)', mode: 'light', primary: '#0b4a42', accent: '#b45309', bg: '#ffffff', surface: '#ffffff', text: '#0f172a' },
+    'greenrush-3d': { label: 'GreenRush 3D Crimson (Dark)', mode: 'dark', primary: '#dc2626', accent: '#fbbf24', bg: '#141414', surface: '#1d1d20', text: '#f9fafb' },
     'saffron-night': { label: 'Saffron Night', mode: 'dark', primary: '#f97316', accent: '#fbbf24', bg: '#0f0a07', surface: '#1b120d', text: '#fbf4ec' },
-    'pure-white': { label: 'Pure White', mode: 'light', primary: '#ea580c', accent: '#b45309', bg: '#ffffff', surface: '#ffffff', text: '#1c130d' },
+    'pure-white': { label: 'Pure White Classic', mode: 'light', primary: '#c2410c', accent: '#92400e', bg: '#ffffff', surface: '#ffffff', text: '#1c130d' },
     'royal-emerald': { label: 'Royal Emerald', mode: 'dark', primary: '#10b981', accent: '#facc15', bg: '#071510', surface: '#0f241c', text: '#ecfdf5' },
     'midnight-berry': { label: 'Midnight Berry', mode: 'dark', primary: '#ec4899', accent: '#a855f7', bg: '#130716', surface: '#220f26', text: '#fdf2f8' },
     'tandoori-gold': { label: 'Tandoori Gold', mode: 'dark', primary: '#dc2626', accent: '#f59e0b', bg: '#160908', surface: '#261210', text: '#fff5f5' }
@@ -2075,6 +2076,7 @@
     const grid = $('menuGrid');
     if (filtered.length === 0) {
       grid.innerHTML = `<div class="cart-empty" style="grid-column:1/-1;"><h3>No dishes found</h3></div>`;
+      if (typeof renderBestDealsBand === 'function') renderBestDealsBand();
       return;
     }
     grid.innerHTML = filtered
@@ -2143,6 +2145,49 @@
                   ${pct > 0 ? `<s class="dish-mrp-cut">₹${mrp}</s>` : '<small class="muted" style="font-size:0.72rem;">Pure Veg</small>'}
                 </div>
                 ${actionHtml}
+              </div>
+            </div>
+          </article>`;
+      })
+      .join('');
+    if (typeof renderBestDealsBand === 'function') renderBestDealsBand();
+  }
+
+  let activeDealFilter = 'all';
+  function renderBestDealsBand() {
+    const grid = $('bestDealsGrid');
+    if (!grid) return;
+    let pool = appState.menu.filter((m) => m.available !== false);
+    if (activeDealFilter === 'under150') pool = pool.filter((m) => Number(m.price) <= 150);
+    else if (activeDealFilter === 'kaju-cheese') pool = pool.filter((m) => m.category === 'kaju-prep' || m.category === 'cheese-prep' || m.category === 'punjabi');
+    else if (activeDealFilter === 'dosa-chinese') pool = pool.filter((m) => m.category === 'south-indian' || m.category === 'chinese');
+    else pool = pool.filter((m) => m.bestseller || Number(m.discountPct || 0) >= 10);
+    if (!pool.length) pool = appState.menu.filter((m) => m.available !== false);
+
+    grid.innerHTML = pool
+      .slice(0, 5)
+      .map((item) => {
+        const { price, pct, mrp } = getDishPricing(item);
+        const qty = appState.cart[item.id] || 0;
+        const dishImg = getDishImage(item) || 'assets/veg-angara.jpg';
+        return `
+          <article class="shop-deal-card" data-dish-id="${escapeHtml(item.id)}">
+            <div class="shop-deal-media">
+              <img src="${escapeHtml(dishImg)}" alt="${escapeHtml(item.name)}" loading="lazy" />
+              ${pct > 0 ? `<span class="shop-deal-badge">${pct}% OFF</span>` : '<span class="shop-deal-badge">BEST</span>'}
+            </div>
+            <div class="shop-deal-body">
+              <div class="shop-deal-stars">★ 4.9 • Pure Veg</div>
+              <h3 title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</h3>
+              <div class="shop-deal-price-row">
+                <strong>₹${price}</strong>
+                ${pct > 0 ? `<s>₹${mrp}</s>` : ''}
+              </div>
+              <div class="shop-deal-actions">
+                ${qty > 0
+                  ? `<div class="qty-control"><button type="button" data-action="dec" data-id="${item.id}">−</button><span>${qty}</span><button type="button" data-action="inc" data-id="${item.id}">+</button></div>`
+                  : `<button type="button" class="shop-deal-add-btn" data-action="inc" data-id="${item.id}">+ Cart</button>`}
+                <button type="button" class="shop-deal-order-btn" data-order-now="${item.id}">Order</button>
               </div>
             </div>
           </article>`;
@@ -3552,13 +3597,57 @@
     }
   });
 
+  const ADMIN_TAB_TITLES = {
+    sales: 'Dashboard',
+    orders: 'Orders & Parcels',
+    menu: 'Products / Menu',
+    ads: 'Ads (Video & Photo)',
+    tables: 'Tables & Guests',
+    chat: 'Customer Care',
+    whatsapp: 'OpenWA WhatsApp',
+    ai: 'AI Chats & Perks',
+    staff: 'Staff & Ranks',
+    apps: 'Apps & APKs',
+    photos: 'Maps Photos',
+    reviews: 'Reviews Sync',
+    colors: 'Gateways & Theme'
+  };
+
+  function syncAdminTabTitles() {
+    const lbl = ADMIN_TAB_TITLES[activeAdminTab] || 'Dashboard';
+    if ($('acruTopTitle')) $('acruTopTitle').textContent = lbl;
+    if ($('admMobTitle')) $('admMobTitle').textContent = activeAdminTab === 'sales' ? 'Home' : lbl;
+  }
+
   document.querySelectorAll('[data-atab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeAdminTab = btn.dataset.atab;
       document.querySelectorAll('[data-atab]').forEach((b) => b.classList.toggle('active', b.dataset.atab === activeAdminTab));
+      syncAdminTabTitles();
       refreshSalesAndRenderAdmin();
     });
   });
+
+  if ($('admTopAiBtn')) {
+    $('admTopAiBtn').addEventListener('click', () => {
+      document.querySelector('.acru-nav-item[data-atab="ai"]')?.click();
+    });
+  }
+  if ($('admTopWaBtn')) {
+    $('admTopWaBtn').addEventListener('click', () => {
+      document.querySelector('.acru-nav-item[data-atab="whatsapp"]')?.click();
+    });
+  }
+  if ($('admMobSettingsBtn')) {
+    $('admMobSettingsBtn').addEventListener('click', () => {
+      document.querySelector('.acru-nav-item[data-atab="colors"]')?.click();
+    });
+  }
+  if ($('admMobCloseBtn')) {
+    $('admMobCloseBtn').addEventListener('click', () => {
+      $('closeAdminBtn')?.click();
+    });
+  }
 
   if ($('acruCollapseBtn')) {
     $('acruCollapseBtn').addEventListener('click', () => {
@@ -3722,240 +3811,344 @@
 
       const sConf = appState.adminFullSettings || appState.settings;
       const gwConfigured = sConf.hasRazorpay || sConf.hasPhonePeGateway || Boolean(sConf.merchantUpiId);
+      const onlineSharePct = sales.totalRevenue > 0 ? Math.round((payS.onlinePaidRevenue / sales.totalRevenue) * 100) : 0;
+      const parcelSharePct = sales.totalRevenue > 0 ? Math.round((ps.revenue / sales.totalRevenue) * 100) : 0;
+      const guestsTotal = Math.max(appState.customersAll?.length || 0, sales.validOrdersCount);
+      const guestsActivePct = guestsTotal > 0 ? Math.min(100, Math.round((sales.validOrdersCount / guestsTotal) * 100)) : 75;
+      const makeRingSvg = (pct, color, arrowChar) => {
+        const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+        const r = 18;
+        const c = 2 * Math.PI * r;
+        const off = c - (c * clamped) / 100;
+        return `
+          <div class="shops-ring-box">
+            <svg viewBox="0 0 46 46" class="shops-ring-svg" aria-hidden="true">
+              <circle cx="23" cy="23" r="${r}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4.5" />
+              <circle cx="23" cy="23" r="${r}" fill="none" stroke="${color}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 23 23)" />
+            </svg>
+            <span class="shops-ring-arrow">${arrowChar}</span>
+          </div>`;
+      };
+      const makeMiniRingSvg = (pct, strokeColor, arrowChar) => {
+        const clamped = Math.max(8, Math.min(100, Number(pct) || 0));
+        const r = 20;
+        const c = 2 * Math.PI * r;
+        const off = c - (c * clamped) / 100;
+        return `
+          <div class="shops-mini-ring">
+            <svg viewBox="0 0 52 52" aria-hidden="true">
+              <circle cx="26" cy="26" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="5.5" />
+              <circle cx="26" cy="26" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 26 26)" />
+            </svg>
+            <span>${arrowChar}</span>
+          </div>`;
+      };
+      const topCats = (sales.categorySales.length
+        ? sales.categorySales
+        : [{ category: 'Menu Ready', revenue: Math.max(1, sales.totalRevenue || 100) }]
+      ).slice(0, 5);
+      const multiRingColors = ['#4f46e5', '#f97316', '#ec4899', '#10b981', '#0ea5e9'];
+      const activeOrdersCount = realOrders.filter((o) => o.status !== 'served' && o.status !== 'cancelled').length;
 
       $('adminTabSales').innerHTML = `
-        <div class="acru-bento-grid">
-          <div class="acru-left-col">
-            <!-- Row 1: Revenue 7d Bar Chart + 3-Stack Stats -->
-            <div class="acru-hero-row">
+        <!-- MOBILE FINTECH ADMIN HOME (Visible on Phone <= 780px) -->
+        <div class="mob-adm-home">
+          <div class="mob-balance-wrap">
+            <div class="mob-peek-left" aria-hidden="true"></div>
+            <div class="mob-peek-right" aria-hidden="true"></div>
+            <div class="mob-balance-card">
+              <div class="mob-bal-top">
+                <span>Live Shop Balance</span>
+                <span class="mob-bal-chip">${sales.validOrdersCount} Orders</span>
+              </div>
+              <div class="mob-bal-amt">₹${sales.totalRevenue.toLocaleString('en-IN')}</div>
+              <div class="mob-bal-sub">Today: ₹${sales.todayRevenue.toLocaleString('en-IN')} • Online Paid: ₹${payS.onlinePaidRevenue.toLocaleString('en-IN')}</div>
+              <div class="mob-bal-foot">
+                <span>5282 &nbsp; 3000 &nbsp; 1445 &nbsp; 3908</span>
+                <span>${occupiedTables}/${appState.tables.length} Tables</span>
+              </div>
+            </div>
+          </div>
+          <div class="mob-bal-dots" aria-hidden="true"><span class="on"></span><span></span><span></span></div>
+
+          <div class="mob-qa-row">
+            <button type="button" class="mob-qa-tile" data-jump="orders">
+              <div class="mob-qa-ico indigo">📦</div>
+              <span>Orders &amp;<br/>Parcels</span>
+            </button>
+            <button type="button" class="mob-qa-tile" data-jump="tables">
+              <div class="mob-qa-ico sky">🪑</div>
+              <span>QR Tables<br/>&amp; Guests</span>
+            </button>
+            <button type="button" class="mob-qa-tile" data-jump="whatsapp">
+              <div class="mob-qa-ico emerald">📲</div>
+              <span>OpenWA<br/>Broadcast</span>
+            </button>
+          </div>
+
+          <div class="mob-donut-card">
+            <div class="mob-donut-left">
+              <svg viewBox="0 0 110 110" class="mob-donut-svg" aria-hidden="true">
+                <circle cx="55" cy="55" r="40" fill="none" stroke="#3b82f6" stroke-width="14" stroke-dasharray="90 251" stroke-dashoffset="0" transform="rotate(-90 55 55)" />
+                <circle cx="55" cy="55" r="40" fill="none" stroke="#22d3ee" stroke-width="14" stroke-dasharray="70 251" stroke-dashoffset="-92" transform="rotate(-90 55 55)" />
+                <circle cx="55" cy="55" r="40" fill="none" stroke="#9333ea" stroke-width="14" stroke-dasharray="55 251" stroke-dashoffset="-164" transform="rotate(-90 55 55)" />
+                <circle cx="55" cy="55" r="40" fill="none" stroke="#f43f5e" stroke-width="14" stroke-dasharray="34 251" stroke-dashoffset="-220" transform="rotate(-90 55 55)" />
+              </svg>
+              <div class="mob-donut-center">
+                <strong>${healthPct}%</strong>
+                <small>Served Rate</small>
+              </div>
+            </div>
+            <div class="mob-donut-legend">
+              <div><i style="background:#3b82f6"></i>Dine-In ₹${ds.revenue}</div>
+              <div><i style="background:#22d3ee"></i>Parcel ₹${ps.revenue}</div>
+              <div><i style="background:#9333ea"></i>Online ₹${payS.onlinePaidRevenue}</div>
+              <div><i style="background:#f43f5e"></i>COD ₹${payS.codRevenue}</div>
+            </div>
+          </div>
+
+          <div class="mob-activity-card">
+            <div class="mob-act-head">
+              <strong>Recent Activities</strong>
+              <button type="button" class="mob-act-more" data-jump="orders">All →</button>
+            </div>
+            <div class="mob-act-list">
+              ${realOrders.length
+                ? realOrders.slice(0, 6).map((o) => {
+                    const isP = o.orderType === 'parcel' || o.orderType === 'drive-through' || o.orderType === 'delivery';
+                    return `
+                  <div class="mob-act-row">
+                    <div class="mob-act-ico">${isP ? '📦' : '🍽️'}</div>
+                    <div class="mob-act-info">
+                      <strong>${escapeHtml(o.customerName)}</strong>
+                      <small>${new Date(o.createdAt || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} • ${isP ? 'Parcel' : 'Table ' + (o.tableId || '-')}</small>
+                    </div>
+                    <strong class="mob-act-amt" style="color:${o.status === 'cancelled' ? '#dc2626' : '#0f172a'};">${o.status === 'cancelled' ? '−' : '+'}₹${o.total}</strong>
+                  </div>`;
+                  }).join('')
+                : '<p class="muted small" style="margin:0.4rem 0;">No real orders yet today.</p>'}
+            </div>
+          </div>
+        </div>
+
+        <!-- DESKTOP SHOPS BENTO DASHBOARD (Visible on Desktop/Tablet) -->
+        <div class="shops-bento-grid">
+          <div class="shops-left-col">
+            <!-- Row 1: 4 Colorful Gradient KPI Tiles -->
+            <div class="shops-kpi-4row">
+              <div class="shops-grad-card grad-coral">
+                <span class="shops-grad-lbl">Total Orders</span>
+                <strong class="shops-grad-val">${realOrders.length.toLocaleString('en-IN')}</strong>
+                ${makeRingSvg(healthPct, '#ffffff', '↗')}
+                <small class="shops-grad-pct">${healthPct}% Served</small>
+              </div>
+              <div class="shops-grad-card grad-blue">
+                <span class="shops-grad-lbl">Total Sales</span>
+                <strong class="shops-grad-val">₹${sales.totalRevenue.toLocaleString('en-IN')}</strong>
+                ${makeRingSvg(onlineSharePct || 80, '#ffffff', '↙')}
+                <small class="shops-grad-pct">${onlineSharePct}% Online</small>
+              </div>
+              <div class="shops-grad-card grad-purple">
+                <span class="shops-grad-lbl">Today Revenue</span>
+                <strong class="shops-grad-val">₹${sales.todayRevenue.toLocaleString('en-IN')}</strong>
+                ${makeRingSvg(targetPct || 65, '#ffffff', '↗')}
+                <small class="shops-grad-pct">${targetPct}% Goal</small>
+              </div>
+              <div class="shops-grad-card grad-teal">
+                <span class="shops-grad-lbl">Shop Guests</span>
+                <strong class="shops-grad-val">${guestsTotal.toLocaleString('en-IN')}</strong>
+                ${makeRingSvg(guestsActivePct, '#ffffff', '↙')}
+                <small class="shops-grad-pct">${guestsActivePct}% Active</small>
+              </div>
+            </div>
+
+            <!-- Row 2: Product & Dish 7-Day Dual-Tone Capsule Bar Chart -->
+            <div class="acru-card shops-bar-card">
+              <div class="acru-card-head">
+                <div>
+                  <div class="acru-card-title">Product &amp; Dish Sales</div>
+                  <div class="acru-card-sub">7-day verified revenue bars (orange = today live)</div>
+                </div>
+                <div class="admin-controls-inline">
+                  ${sales.fakeOrdersExcluded ? `<button type="button" class="btn btn-danger btn-xs" id="purgeFakeOrdersBtn">Purge ${sales.fakeOrdersExcluded} Fake</button>` : ''}
+                  <button type="button" class="btn btn-outline btn-xs" id="exportSalesCsvBtn">⬇ CSV</button>
+                </div>
+              </div>
+              <div class="shops-capsule-chart">
+                ${dayBuckets
+                  .map((b) => {
+                    const h = b.rev > 0 ? Math.max(20, Math.round((b.rev / maxDayRev) * 100)) : 14;
+                    return `
+                  <div class="shops-cap-col" title="${b.label}: ₹${b.rev} (${b.count} orders)">
+                    <span class="shops-cap-val">${b.rev > 0 ? '₹' + b.rev : '₹0'}</span>
+                    <div class="shops-cap-track">
+                      <div class="shops-cap-fill ${b.isToday ? 'is-peak' : ''}" style="height:${h}%"></div>
+                    </div>
+                    <span class="shops-cap-lbl">${b.isToday ? 'Today' : b.label}</span>
+                  </div>`;
+                  })
+                  .join('')}
+              </div>
+            </div>
+
+            <!-- Row 3: Order Momentum Spline Curve + Concentric Category Donut -->
+            <div class="shops-bottom-2row">
               <div class="acru-card">
                 <div class="acru-card-head">
                   <div>
-                    <div class="acru-card-title">Real Net Revenue</div>
-                    <div class="acru-big-num">₹${sales.totalRevenue.toLocaleString('en-IN')}</div>
-                    <div class="acru-card-sub">7-day real sales overview (zero fake orders)</div>
+                    <div class="acru-card-title">Order Momentum</div>
+                    <div class="acru-card-sub">Live 7-day order velocity</div>
                   </div>
-                  <div class="admin-controls-inline">
-                    <span class="acru-pill-tag">7d Live</span>
-                    ${sales.fakeOrdersExcluded ? `<button type="button" class="btn btn-danger btn-xs" id="purgeFakeOrdersBtn">Purge ${sales.fakeOrdersExcluded} Fake</button>` : ''}
-                  </div>
+                  <span class="shops-purple-pill">${sales.validOrdersCount} Orders</span>
                 </div>
-                <div class="acru-bar-chart">
-                  ${dayBuckets
-                    .map((b) => {
-                      const h = b.rev > 0 ? Math.max(14, Math.round((b.rev / maxDayRev) * 100)) : 8;
-                      return `
-                    <div class="acru-bar-col" title="${b.label}: ₹${b.rev} (${b.count} orders)">
-                      <div class="acru-bar-track">
-                        <div class="acru-bar-fill ${b.rev === 0 ? 'muted-bar' : ''}" style="height:${h}%"></div>
-                      </div>
-                      <span class="acru-bar-lbl">${b.isToday ? 'Today' : b.label}</span>
-                    </div>`;
-                    })
-                    .join('')}
-                </div>
+                <svg viewBox="0 0 320 120" class="shops-spline-svg" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="splineAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.32" />
+                      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  ${(() => {
+                    const maxC = Math.max(1, ...dayBuckets.map((d) => d.count));
+                    const pts = dayBuckets.map((d, idx) => {
+                      const x = 14 + idx * 48;
+                      const y = 96 - Math.round((d.count / maxC) * 66);
+                      return [x, y];
+                    });
+                    const lineD = pts.map((p, i) => (i === 0 ? `M ${p[0]} ${p[1]}` : `Q ${(pts[i - 1][0] + p[0]) / 2} ${pts[i - 1][1]}, ${p[0]} ${p[1]}`)).join(' ');
+                    const areaD = `${lineD} L ${pts[pts.length - 1][0]} 112 L ${pts[0][0]} 112 Z`;
+                    const peak = pts[pts.length - 1];
+                    return `
+                      <path d="${areaD}" fill="url(#splineAreaGrad)" />
+                      <path d="${lineD}" fill="none" stroke="#6d28d9" stroke-width="3" stroke-linecap="round" />
+                      <circle cx="${peak[0]}" cy="${peak[1]}" r="5.5" fill="#ea580c" stroke="#fff" stroke-width="2" />
+                    `;
+                  })()}
+                </svg>
+                <div class="shops-spline-days">${dayBuckets.map((b) => `<span>${b.isToday ? 'Now' : b.label}</span>`).join('')}</div>
               </div>
 
-              <div class="acru-card acru-stat-stack">
-                <div class="acru-stat-item">
-                  <small>Today’s Real Sell</small>
-                  <strong>₹${sales.todayRevenue.toLocaleString('en-IN')}</strong>
-                  <span class="acru-delta-up">● ${sales.validOrdersCount} verified real orders</span>
+              <div class="acru-card">
+                <div class="acru-card-head">
+                  <div>
+                    <div class="acru-card-title">Category Percentage</div>
+                    <div class="acru-card-sub">Live menu category share</div>
+                  </div>
+                  <span class="acru-pill-tag">${topCats.length} Cats</span>
                 </div>
-                <div class="acru-stat-item">
-                  <small>📦 Parcel &amp; Delivery</small>
-                  <strong>₹${ps.revenue.toLocaleString('en-IN')}</strong>
-                  <span class="acru-delta-up">${ps.totalCount} parcels • Paid ₹${ps.paidOnlineRevenue} • COD ₹${ps.codOrPendingRevenue}</span>
-                </div>
-                <div class="acru-stat-item">
-                  <small>🍽️ Dine-In &amp; Tables</small>
-                  <strong>₹${ds.revenue.toLocaleString('en-IN')}</strong>
-                  <span class="acru-delta-up">${ds.totalCount} table orders • ${occupiedTables}/${appState.tables.length} tables live</span>
+                <div class="shops-concentric-wrap">
+                  <svg viewBox="0 0 130 130" class="shops-concentric-svg" aria-hidden="true">
+                    ${topCats.map((c, idx) => {
+                      const r = 54 - idx * 9;
+                      const circ = 2 * Math.PI * r;
+                      const pct = Math.max(18, Math.round((c.revenue / totalCatRev) * 100));
+                      const dash = ((circ * Math.min(92, pct)) / 100).toFixed(1);
+                      return `
+                        <circle cx="65" cy="65" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="5.5" />
+                        <circle cx="65" cy="65" r="${r}" fill="none" stroke="${multiRingColors[idx % multiRingColors.length]}" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="${dash} ${circ.toFixed(1)}" transform="rotate(-90 65 65)" />`;
+                    }).join('')}
+                  </svg>
+                  <div class="shops-concentric-legend">
+                    ${topCats.map((c, idx) => `
+                      <div class="shops-leg-row">
+                        <span><i style="background:${multiRingColors[idx % multiRingColors.length]}"></i>${escapeHtml(c.category)}</span>
+                        <strong>${Math.round((c.revenue / totalCatRev) * 100)}%</strong>
+                      </div>`).join('')}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Row 2: Daily Target + Gateway Quick Setup -->
+            <!-- Row 4: Quick Actions & Gateway Card -->
             <div class="acru-mid-row">
               <div class="acru-card">
                 <div class="acru-card-head">
                   <div>
-                    <div class="acru-card-title">Daily Revenue Target</div>
-                    <div class="acru-card-sub">Real sales progress toward ₹${dailyTarget.toLocaleString('en-IN')} daily goal</div>
+                    <div class="acru-card-title">Payment &amp; Gateway Setup</div>
+                    <div class="acru-card-sub">${gwConfigured ? 'Razorpay / PhonePe UPI active' : 'Configure payment gateways'}</div>
                   </div>
-                  <span class="acru-pill-tag">${targetPct}%</span>
+                  <button type="button" class="btn btn-outline btn-xs" id="acruGoGatewaysBtn">Configure →</button>
                 </div>
-                <div class="acru-progress-track">
-                  <div class="acru-progress-fill" style="width:${targetPct}%"></div>
-                </div>
-                <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:#6b7280;font-weight:700;">
-                  <span>₹${sales.todayRevenue} achieved</span>
-                  <span>Goal: ₹${dailyTarget}</span>
+                <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:#334155;">
+                  <span>💳 Razorpay: <strong>₹${payS.razorpayRevenue}</strong></span>
+                  <span>📱 PhonePe/UPI: <strong>₹${payS.phonepeRevenue}</strong></span>
                 </div>
               </div>
 
               <div class="acru-card">
                 <div class="acru-card-head">
                   <div>
-                    <div class="acru-card-title">Parcel &amp; Gateway Health</div>
-                    <div class="acru-card-sub">${gwConfigured ? 'Razorpay / PhonePe UPI ready for live checkout.' : 'Add Razorpay / PhonePe UPI keys in Gateways & Theme.'}</div>
+                    <div class="acru-card-title">🤖 Daily AI Ads &amp; Music</div>
+                    <div class="acru-card-sub">${sConf.hasGeminiKey ? 'Gemini AI Live' : 'Auto Spotlight'}</div>
                   </div>
-                  <span class="acru-pill-tag">${gwConfigured ? 'Active' : 'Setup'}</span>
+                  <button type="button" class="btn btn-primary btn-xs" id="admRefreshAiAdBtn">🤖 Refresh AI Ad</button>
                 </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0.5rem;">
-                  <div style="font-size:0.76rem;color:#374151;">
-                    <div>💳 Razorpay: <strong>₹${payS.razorpayRevenue}</strong></div>
-                    <div>📱 PhonePe/UPI: <strong>₹${payS.phonepeRevenue}</strong></div>
-                  </div>
-                  <button type="button" class="btn btn-outline btn-xs" id="acruGoGatewaysBtn">Configure Gateways →</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Row 3: Category Mix + Fulfillment Gauge + Top Dish Tracker -->
-            <div class="acru-bottom-row">
-              <div class="acru-card">
-                <div class="acru-card-head">
-                  <div>
-                    <div class="acru-card-title">Category Mix</div>
-                    <div class="acru-card-sub">What sold most</div>
-                  </div>
-                  <span class="acru-pill-tag">₹${sales.totalRevenue}</span>
-                </div>
-                ${sales.categorySales.length
-                  ? `
-                  <div class="acru-seg-bar">
-                    ${sales.categorySales.slice(0, 6).map((c, idx) => `<span style="width:${Math.max(8, Math.round((c.revenue / totalCatRev) * 100))}%;background:${segColors[idx % segColors.length]};"></span>`).join('')}
-                  </div>
-                  <div class="acru-cat-legend">
-                    ${sales.categorySales.slice(0, 5).map((c, idx) => `
-                      <div class="acru-cat-row">
-                        <span><i class="acru-dot" style="background:${segColors[idx % segColors.length]};"></i>${escapeHtml(c.category)}</span>
-                        <strong>${Math.round((c.revenue / totalCatRev) * 100)}% (₹${c.revenue})</strong>
-                      </div>`).join('')}
-                  </div>`
-                  : '<p class="muted small" style="margin:0.8rem 0 0;">No real sales yet today.</p>'}
-              </div>
-
-              <div class="acru-card" style="text-align:center;">
-                <div class="acru-card-head" style="text-align:left;">
-                  <div>
-                    <div class="acru-card-title">Kitchen Health</div>
-                    <div class="acru-card-sub">Served vs active</div>
-                  </div>
-                  <span class="acru-pill-tag">${sales.servedOrdersCount}/${sales.validOrdersCount}</span>
-                </div>
-                <svg viewBox="0 0 180 100" style="width:165px;max-width:100%;margin:0.2rem auto 0;display:block;">
-                  <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="#e5e7eb" stroke-width="14" stroke-linecap="round" />
-                  <path d="M 20 88 A 70 70 0 0 1 160 88" fill="none" stroke="#84cc16" stroke-width="14" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="${Math.round(220 - (220 * healthPct) / 100)}" />
-                  <text x="90" y="76" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${healthPct}%</text>
-                  <text x="90" y="94" text-anchor="middle" font-size="9.5" font-weight="600" fill="#6b7280">Orders Completed</text>
-                </svg>
-                <div class="acru-card-sub" style="margin-top:0.35rem;">Avg Bill: <strong>₹${sales.avgOrderValue}</strong> • Cancelled: <strong>${sales.cancelledOrdersCount}</strong></div>
-              </div>
-
-              <div class="acru-card">
-                <div class="acru-card-head">
-                  <div>
-                    <div class="acru-card-title">Top Dishes Sold</div>
-                    <div class="acru-card-sub">Live item tracker</div>
-                  </div>
-                  <span class="acru-pill-tag">${appState.menu.length} items</span>
-                </div>
-                <div>
-                  ${sales.itemSales.length
-                    ? sales.itemSales.slice(0, 4).map((it) => {
-                        const menuItem = appState.menu.find((m) => m.name === it.name) || {};
-                        const thumb = getDishImage(menuItem);
-                        const pct = Math.min(100, Math.round((it.revenue / Math.max(1, sales.itemSales[0].revenue)) * 100));
-                        return `
-                      <div class="acru-goal-row">
-                        <img class="acru-goal-thumb" src="${escapeHtml(thumb)}" alt="" />
-                        <div style="flex:1;min-width:0;">
-                          <div style="display:flex;justify-content:space-between;gap:0.25rem;">
-                            <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</strong>
-                            <span>₹${it.revenue}</span>
-                          </div>
-                          <div class="acru-progress-track" style="height:7px;margin:0.25rem 0 0;">
-                            <div class="acru-progress-fill" style="width:${pct}%"></div>
-                          </div>
-                        </div>
-                      </div>`;
-                      }).join('')
-                    : `<div class="muted small">Place your first real order to see top dishes here with live photos!</div>`}
+                <div class="admin-controls-inline">
+                  <button type="button" class="btn btn-outline btn-xs" id="admQuickMusicToggleBtn">${sConf.bgMusicEnabled !== false ? '🎵 Music ON' : '🔇 Music OFF'}</button>
+                  <button type="button" class="btn btn-outline btn-xs" id="acruAddGwBtn">⚙️ Gateways</button>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Right Rail: Merchant Gateway Card + Real Transaction History -->
-          <div class="acru-right-col">
-            <div class="acru-card">
-              <div class="acru-card-head">
-                <div>
-                  <div class="acru-card-title">Merchant Gateways</div>
-                  <div class="acru-card-sub">Razorpay &amp; PhonePe UPI</div>
-                </div>
-                <button type="button" class="acru-pill-tag" id="acruAddGwBtn" style="cursor:pointer;">+ Setup</button>
+          <!-- Right Rail (Image 1 Right Column) -->
+          <div class="shops-right-col">
+            <div class="acru-card shops-mini-stat-card">
+              <div>
+                <div class="shops-mini-meta green">${healthPct}% / 100%</div>
+                <div class="acru-card-sub">Average Order Bill</div>
+                <div class="shops-mini-num">₹${sales.avgOrderValue.toLocaleString('en-IN')}</div>
               </div>
-              <div class="acru-merchant-card">
-                <small>CHATKARO MERCHANT PAY</small>
-                <strong>₹${payS.onlinePaidRevenue.toLocaleString('en-IN')} Online</strong>
-                <div style="display:flex;justify-content:space-between;font-size:0.72rem;font-weight:700;">
-                  <span>UPI: ${escapeHtml(sConf.merchantUpiId || 'Not set')}</span>
-                  <span>${sConf.hasRazorpay ? 'RZP ✓' : 'RZP —'} • ${sConf.hasPhonePeGateway ? 'PP ✓' : 'PP QR'}</span>
-                </div>
+              ${makeMiniRingSvg(healthPct, '#f97316', '↗')}
+            </div>
+
+            <div class="acru-card shops-mini-stat-card">
+              <div>
+                <div class="shops-mini-meta pink">${parcelSharePct}% / 100%</div>
+                <div class="acru-card-sub">Parcel &amp; Delivery Total</div>
+                <div class="shops-mini-num">₹${ps.revenue.toLocaleString('en-IN')}</div>
               </div>
-              <div class="acru-quick-actions">
-                <button type="button" class="acru-qa-btn" data-jump="orders"><span>📋</span>Orders</button>
-                <button type="button" class="acru-qa-btn" data-jump="parcels"><span>📦</span>Parcels</button>
-                <a class="acru-qa-btn" href="waiter.html" target="_blank" style="text-decoration:none;"><span>🛎️</span>Waiter App</a>
-                <a class="acru-qa-btn" href="delivery.html" target="_blank" style="text-decoration:none;"><span>🛵</span>Rider App</a>
+              ${makeMiniRingSvg(parcelSharePct || 35, '#9333ea', '↙')}
+            </div>
+
+            <div class="acru-card shops-big-ring-card">
+              <svg viewBox="0 0 150 150" class="shops-big-ring-svg" aria-hidden="true">
+                <circle cx="75" cy="75" r="56" fill="none" stroke="#ffedd5" stroke-width="14" />
+                <circle cx="75" cy="75" r="56" fill="none" stroke="#f97316" stroke-width="14" stroke-linecap="round" stroke-dasharray="351.8" stroke-dashoffset="${(351.8 - (351.8 * healthPct) / 100).toFixed(1)}" transform="rotate(-90 75 75)" />
+                <text x="75" y="72" text-anchor="middle" font-size="24" font-weight="800" fill="#0f172a">${healthPct}%</text>
+                <text x="75" y="92" text-anchor="middle" font-size="10.5" font-weight="600" fill="#64748b">Orders Served</text>
+              </svg>
+              <div class="shops-big-ring-foot">
+                <span><i style="background:#e2e8f0"></i> ${appState.tables.length} Tables</span>
+                <span><i style="background:#f97316"></i> ${occupiedTables} Booked</span>
               </div>
             </div>
 
-            <div class="acru-card" style="background:linear-gradient(135deg,#f8fafc,#ecfdf5);">
-              <div class="acru-card-head">
-                <div>
-                  <div class="acru-card-title">🤖 Daily AI Ads &amp; 🎵 Music</div>
-                  <div class="acru-card-sub">${escapeHtml(appState.dailyAiAd?.tag || 'Auto Daily Spotlight')}</div>
-                </div>
-                <span class="acru-pill-tag">${sConf.hasGeminiKey ? 'Gemini Live' : 'Auto Mode'}</span>
-              </div>
-              <p class="small" style="margin:0 0 0.65rem;color:#334155;">${escapeHtml(appState.dailyAiAd?.headline || 'Daily rotating pure-veg dish ads active!')}</p>
-              <div class="admin-controls-inline" style="margin-bottom:0.55rem;">
-                <button type="button" class="btn btn-primary btn-xs" id="admRefreshAiAdBtn">🤖 Refresh Today's AI Ad</button>
-                <button type="button" class="btn btn-outline btn-xs" id="admQuickMusicToggleBtn">${sConf.bgMusicEnabled !== false ? '🎵 Shop Music: ON' : '🔇 Shop Music: OFF'}</button>
-              </div>
-              <div class="small muted">${sConf.bgMusicVideoId ? `Playing: ${escapeHtml(sConf.bgMusicTitle || 'YouTube Song')}` : 'Set YouTube song link in Gateways & Settings'}</div>
+            <!-- 2x2 Status Tiles -->
+            <div class="shops-status-2x2">
+              <button type="button" class="shops-st-tile st-purple" data-jump="orders">
+                <span class="shops-st-ico">∑</span>
+                <div><strong>${realOrders.length}</strong><small>Total Orders</small></div>
+              </button>
+              <button type="button" class="shops-st-tile st-orange" data-jump="orders">
+                <span class="shops-st-ico">⏱</span>
+                <div><strong>${String(activeOrdersCount).padStart(2, '0')}</strong><small>In Kitchen</small></div>
+              </button>
+              <button type="button" class="shops-st-tile st-blue" data-jump="tables">
+                <span class="shops-st-ico">🪑</span>
+                <div><strong>${occupiedTables}</strong><small>Live Tables</small></div>
+              </button>
+              <button type="button" class="shops-st-tile st-green" data-jump="orders">
+                <span class="shops-st-ico">✓</span>
+                <div><strong>${sales.servedOrdersCount}</strong><small>Completed</small></div>
+              </button>
             </div>
 
-            <div class="acru-card">
-              <div class="acru-card-head">
-                <div>
-                  <div class="acru-card-title">Real Order History</div>
-                  <div class="acru-card-sub">Live verified orders &amp; parcels</div>
-                </div>
-                <span class="acru-pill-tag">${realOrders.length}</span>
-              </div>
-              <div class="acru-tx-list">
-                ${realOrders.length
-                  ? realOrders.slice(0, 8).map((o) => {
-                      const isP = o.orderType === 'parcel' || o.orderType === 'drive-through' || o.orderType === 'delivery';
-                      return `
-                    <div class="acru-tx-row">
-                      <div class="acru-tx-left">
-                        <span class="acru-tx-ico">${isP ? '📦' : '🍽️'}</span>
-                        <div style="min-width:0;">
-                          <strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(o.customerName)}</strong>
-                          <small class="muted">${isP ? 'Parcel' : 'Table ' + (o.tableId || '-')} • ${o.paymentStatus === 'paid' ? 'Paid' : 'COD'}</small>
-                        </div>
-                      </div>
-                      <strong style="color:${o.status === 'cancelled' ? '#dc2626' : '#16a34a'};">+₹${o.total}</strong>
-                    </div>`;
-                    }).join('')
-                  : '<p class="muted small" style="margin:0.5rem 0;">No real orders yet. Only genuine orders appear here.</p>'}
-              </div>
+            <div class="acru-quick-actions">
+              <button type="button" class="acru-qa-btn" data-jump="whatsapp"><span>📲</span>OpenWA</button>
+              <button type="button" class="acru-qa-btn" data-jump="ai"><span>🤖</span>AI Chats</button>
+              <a class="acru-qa-btn" href="waiter.html" target="_blank" style="text-decoration:none;"><span>🛎️</span>Waiter</a>
+              <a class="acru-qa-btn" href="delivery.html" target="_blank" style="text-decoration:none;"><span>🛵</span>Rider</a>
             </div>
           </div>
         </div>`;
@@ -6391,8 +6584,59 @@
   });
   $('menuSearch').addEventListener('input', (e) => {
     appState.search = e.target.value;
+    if ($('headerMenuSearch') && $('headerMenuSearch').value !== e.target.value) {
+      $('headerMenuSearch').value = e.target.value;
+    }
     renderMenu();
   });
+
+  if ($('headerMenuSearch')) {
+    $('headerMenuSearch').addEventListener('input', (e) => {
+      appState.search = e.target.value;
+      if ($('menuSearch')) $('menuSearch').value = e.target.value;
+      renderMenu();
+    });
+  }
+  if ($('headerSearchForm')) {
+    $('headerSearchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if ($('headerMenuSearch')) {
+        appState.search = $('headerMenuSearch').value;
+        if ($('menuSearch')) $('menuSearch').value = appState.search;
+      }
+      renderMenu();
+      document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  if ($('bestDealsChips')) {
+    $('bestDealsChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-deal-filter]');
+      if (!chip) return;
+      activeDealFilter = chip.dataset.dealFilter || 'all';
+      $('bestDealsChips').querySelectorAll('.deal-chip').forEach((c) => c.classList.toggle('active', c === chip));
+      renderBestDealsBand();
+    });
+  }
+  if ($('bestDealsGrid')) {
+    $('bestDealsGrid').addEventListener('click', (e) => {
+      const orderBtn = e.target.closest('[data-order-now]');
+      if (orderBtn) {
+        e.stopPropagation();
+        const id = orderBtn.dataset.orderNow;
+        if (!(appState.cart[id] > 0)) updateQty(id, 1);
+        openCart();
+        return;
+      }
+      const actBtn = e.target.closest('[data-action]');
+      if (actBtn) {
+        e.stopPropagation();
+        updateQty(actBtn.dataset.id, actBtn.dataset.action === 'inc' ? 1 : -1);
+        return;
+      }
+      const card = e.target.closest('[data-dish-id]');
+      if (card) openDishDetailModal(card.dataset.dishId);
+    });
+  }
 
   $('openCartBtn').addEventListener('click', openCart);
   $('floatOpenCartBtn').addEventListener('click', openCart);
