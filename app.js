@@ -593,6 +593,55 @@
         }
       } catch {}
     });
+    es.addEventListener('new-order', (ev) => {
+      try {
+        const o = JSON.parse(ev.data)?.order;
+        if (!o) return;
+        const msg = buildOrderVoiceSentence(o);
+        if (appState.adminToken) {
+          speakAiText(msg);
+          showToast(`🛎️ ${msg}`, 4500);
+          if (window.Notification && Notification.permission === 'granted') {
+            new Notification(`New ${o.orderType.toUpperCase()} Order #${o.id}`, { body: msg, icon: 'assets/app-icon-192.png' });
+          }
+          if (!$('adminModal').classList.contains('hidden')) refreshSalesAndRenderAdmin();
+        }
+      } catch {}
+    });
+    es.addEventListener('activity-event', (ev) => {
+      try {
+        const item = JSON.parse(ev.data);
+        if (appState.adminActivity) {
+          appState.adminActivity.shopEvents = [item, ...(appState.adminActivity.shopEvents || [])].slice(0, 120);
+          appState.adminActivity.summary = appState.adminActivity.summary || {};
+          appState.adminActivity.summary.totalTaps = Number(appState.adminActivity.summary.totalTaps || 0) + 1;
+          appState.actDashLoadedAt = 0;
+          if (!$('adminModal').classList.contains('hidden') && appState.adminToken && (activeAdminTab === 'activity' || activeAdminTab === 'sales')) {
+            renderAdminDashboard();
+          }
+        }
+      } catch {}
+    });
+    es.addEventListener('admin-login', (ev) => {
+      try {
+        const rec = JSON.parse(ev.data);
+        if (appState.adminActivity) {
+          appState.adminActivity.adminLogins = [rec, ...(appState.adminActivity.adminLogins || [])].slice(0, 60);
+          appState.actDashLoadedAt = 0;
+          if (!$('adminModal').classList.contains('hidden') && appState.adminToken && (activeAdminTab === 'activity' || activeAdminTab === 'sales')) {
+            renderAdminDashboard();
+          }
+        }
+      } catch {}
+    });
+    es.addEventListener('ai-log', () => {
+      try {
+        appState.aiDashLoadedAt = 0;
+        if (!$('adminModal').classList.contains('hidden') && appState.adminToken && activeAdminTab === 'ai') {
+          renderAdminDashboard();
+        }
+      } catch {}
+    });
     es.addEventListener('ai-log', (ev) => {
       try {
         const rec = JSON.parse(ev.data);
@@ -1591,6 +1640,79 @@
       })
       .filter(Boolean);
   }
+  appState.aiVoiceEnabled = localStorage.getItem('chatkaro_ai_voice') !== '0';
+
+  function syncVoiceToggleBtns() {
+    const on = appState.aiVoiceEnabled !== false;
+    if ($('admVoiceBtn')) $('admVoiceBtn').textContent = on ? '🔊 Voice: ON' : '🔇 Voice: OFF';
+    if ($('admMobVoiceBtn')) $('admMobVoiceBtn').textContent = on ? '🔊' : '🔇';
+  }
+  syncVoiceToggleBtns();
+
+  function speakAiText(text, force = false) {
+    if (!force && appState.aiVoiceEnabled === false) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(text));
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const hiVoice = voices.find((v) => /hi[-_]?IN/i.test(v.lang)) || voices.find((v) => /en[-_]?IN/i.test(v.lang));
+      if (hiVoice) u.voice = hiVoice;
+      u.lang = hiVoice?.lang || 'hi-IN';
+      u.rate = 1.0;
+      u.pitch = 1.02;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
+  function buildOrderVoiceSentence(o) {
+    if (!o) return 'Naya order aaya hai';
+    const itemsTxt = (o.items || []).map((i) => `${i.qty} ${i.name}`).join(', ');
+    const where = o.orderType === 'dine-in' ? (o.tableId ? `Table ${o.tableId} par` : 'Dine In me') : o.orderType === 'delivery' ? 'Home Delivery me' : 'Parcel me';
+    return `Naya order aaya hai! ${o.customerName || 'Customer'} ji ne ${where} ${itemsTxt} order kiya hai. Total ${o.total} rupaye.`;
+  }
+
+  [$('admVoiceBtn'), $('admMobVoiceBtn')].forEach((b) => {
+    if (!b) return;
+    b.addEventListener('click', () => {
+      appState.aiVoiceEnabled = !appState.aiVoiceEnabled;
+      localStorage.setItem('chatkaro_ai_voice', appState.aiVoiceEnabled ? '1' : '0');
+      syncVoiceToggleBtns();
+      if (appState.aiVoiceEnabled) {
+        if (window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+        speakAiText('Chatkaro AI Voice alerts chalu ho gaye hain!', true);
+      } else {
+        window.speechSynthesis?.cancel?.();
+        showToast('AI Voice alerts muted 🔇');
+      }
+    });
+  });
+
+  const makeBentoKpiCards = (cards) => `
+    <div class="shops-kpi-4row" style="margin-bottom:1rem;">
+      ${cards.map((c, idx) => {
+        const grads = ['grad-coral', 'grad-blue', 'grad-purple', 'grad-teal'];
+        const cls = grads[idx % grads.length];
+        const pct = Math.max(8, Math.min(100, Number(c.pct ?? 85)));
+        const r = 18;
+        const circ = 2 * Math.PI * r;
+        const off = circ - (circ * pct) / 100;
+        return `
+          <div class="shops-grad-card ${cls}">
+            <span class="shops-grad-lbl">${c.label}</span>
+            <strong class="shops-grad-val">${c.value}</strong>
+            <div class="shops-ring-box">
+              <svg viewBox="0 0 46 46" class="shops-ring-svg" aria-hidden="true">
+                <circle cx="23" cy="23" r="${r}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4.5" />
+                <circle cx="23" cy="23" r="${r}" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 23 23)" />
+              </svg>
+              <span class="shops-ring-arrow">${idx % 2 === 0 ? '↗' : '↙'}</span>
+            </div>
+            <small class="shops-grad-pct">${c.sub || `${pct}% Live`}</small>
+          </div>`;
+      }).join('')}
+    </div>`;
+
   let trackSearchTimer = null;
   function trackShopEvent(eventType, info = {}) {
     if (!isHttp) return;
@@ -4459,14 +4581,12 @@
         return true;
       });
       $('adminTabOrders').innerHTML = `
-        <div class="adm-subdash-banner teal">
-          <div class="adm-subdash-kpis">
-            <div class="adm-skpi"><span>All Real Orders</span><strong>${realOrders.length}</strong></div>
-            <div class="adm-skpi"><span>Active Kitchen</span><strong>${activeOrders}</strong></div>
-            <div class="adm-skpi"><span>📦 Parcel &amp; Delivery</span><strong>₹${ps.revenue} (${ps.totalCount})</strong></div>
-            <div class="adm-skpi"><span>🍽️ Dine-In</span><strong>₹${ds.revenue} (${ds.totalCount})</strong></div>
-          </div>
-        </div>
+        ${makeBentoKpiCards([
+          { label: 'All Real Orders', value: realOrders.length, pct: 100, sub: 'Verified Real Only' },
+          { label: 'Active Kitchen', value: activeOrders, pct: Math.min(100, activeOrders * 20), sub: 'Preparing Now' },
+          { label: '📦 Parcel & Delivery', value: `₹${ps.revenue}`, pct: sales.totalRevenue ? Math.round((ps.revenue / sales.totalRevenue) * 100) : 50, sub: `${ps.totalCount} Parcels` },
+          { label: '🍽️ Dine-In Orders', value: `₹${ds.revenue}`, pct: sales.totalRevenue ? Math.round((ds.revenue / sales.totalRevenue) * 100) : 50, sub: `${ds.totalCount} Table Orders` }
+        ])}
         <div class="modal-tabs" style="margin-bottom:0.85rem;justify-content:space-between;align-items:center;">
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
             <button type="button" class="tab-btn ${appState.adminOrderFilter === 'all' ? 'active' : ''}" data-aof="all">All Real Orders (${realOrders.length})</button>
@@ -4504,6 +4624,7 @@
                 </select>
                 <input type="number" class="adm-eta-input" data-id="${escapeHtml(o.id)}" value="${o.etaMinutes || 15}" min="0" max="120" style="width:65px;" title="ETA mins" />
                 <button type="button" class="btn btn-primary btn-xs adm-save-order-btn" data-id="${escapeHtml(o.id)}">Save</button>
+                <button type="button" class="btn btn-outline btn-xs adm-speak-order-btn" data-id="${escapeHtml(o.id)}" title="AI bol kar batayega kya order kiya">🔊 Speak</button>
                 <button type="button" class="btn btn-outline btn-xs view-bill-btn" data-id="${escapeHtml(o.id)}">🧾 Bill</button>
                 <button type="button" class="btn btn-outline btn-xs edit-my-order-btn" data-id="${escapeHtml(o.id)}">Edit</button>
                 <button type="button" class="btn btn-outline btn-xs adm-fake-order-btn" data-id="${escapeHtml(o.id)}" title="Hide fake/test order from Admin">Mark Fake</button>
@@ -4537,6 +4658,12 @@
           refreshSalesAndRenderAdmin();
         });
       });
+      $('adminTabOrders').querySelectorAll('.adm-speak-order-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ord = appState.orders.find((x) => x.id === btn.dataset.id);
+          if (ord) speakAiText(buildOrderVoiceSentence(ord), true);
+        });
+      });
       $('adminTabOrders').querySelectorAll('.adm-del-order-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
           await api(`/api/admin/orders/${btn.dataset.id}`, 'DELETE', null, pinHeaders);
@@ -4549,14 +4676,12 @@
     if (activeAdminTab === 'menu') {
       const cats = ['veg-prep', 'kaju-prep', 'cheese-prep', 'tandoor', 'south-indian', 'chinese', 'punjabi', 'fast-food', 'beverages'];
       $('adminTabMenu').innerHTML = `
-        <div class="adm-subdash-banner purple">
-          <div class="adm-subdash-kpis">
-            <div class="adm-skpi"><span>Total Dishes</span><strong>${appState.menu.length}</strong></div>
-            <div class="adm-skpi"><span>Available Live</span><strong>${appState.menu.filter((m) => m.available !== false).length}</strong></div>
-            <div class="adm-skpi"><span>Bestsellers</span><strong>${appState.menu.filter((m) => m.bestseller).length}</strong></div>
-            <div class="adm-skpi"><span>Sold Out</span><strong>${appState.menu.filter((m) => m.available === false).length}</strong></div>
-          </div>
-        </div>
+        ${makeBentoKpiCards([
+          { label: 'Total Dishes', value: appState.menu.length, pct: 100, sub: 'Pure Veg Menu' },
+          { label: 'Available Live', value: appState.menu.filter((m) => m.available !== false).length, pct: Math.round((appState.menu.filter((m) => m.available !== false).length / Math.max(1, appState.menu.length)) * 100), sub: 'Ready to Order' },
+          { label: '⭐ Bestsellers', value: appState.menu.filter((m) => m.bestseller).length, pct: 80, sub: 'Top Picks' },
+          { label: 'Sold Out', value: appState.menu.filter((m) => m.available === false).length, pct: 20, sub: 'Temporarily Off' }
+        ])}
         <form id="admAddDishForm" class="admin-row-card" style="margin-bottom:1rem;background:var(--surface);">
           <strong style="width:100%;">➕ Add New Dish <small class="muted" style="font-weight:500;">(Photo Upload karein, URL daalein, ya khali chhodein to automatic photo ban kar add hogi!)</small></strong>
           <div class="admin-controls-inline" style="width:100%;">
@@ -4795,6 +4920,12 @@
     if (activeAdminTab === 'ads') {
       const adsList = appState.ads || [];
       $('adminTabAds').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Total Hero Ads', value: adsList.length, pct: 100, sub: 'Reels & Posters' },
+          { label: 'Live Active', value: adsList.filter((a) => a.active !== false).length, pct: adsList.length ? Math.round((adsList.filter((a) => a.active !== false).length / adsList.length) * 100) : 100, sub: 'Playing on Shop' },
+          { label: 'Video / YouTube', value: adsList.filter((a) => a.type === 'video' || a.type === 'youtube').length, pct: 75, sub: 'HD Motion Reels' },
+          { label: 'AI Spotlight', value: appState.dailyAiAd ? '1 Live' : 'Auto', pct: 95, sub: 'Daily AI Promo' }
+        ])}
         <form id="admUploadAdForm" class="admin-row-card" style="margin-bottom:1rem;background:var(--surface);flex-direction:column;align-items:stretch;gap:0.65rem;">
           <strong>🎬 Upload Video Ad (MP4/WebM/MOV) ya Photo Ad (JPG/PNG) — Direct Hero Ads Mein Chalegi!</strong>
           <div class="admin-controls-inline" style="width:100%;">
@@ -4894,7 +5025,16 @@
 
     // 3. TABLES & CUSTOMERS CRUD TAB
     if (activeAdminTab === 'tables') {
+      const occTbls = appState.tables.filter((t) => t.status === 'occupied').length;
+      const freeTbls = Math.max(0, appState.tables.length - occTbls);
+      const ringingCalls = (appState.waiterCalls || []).filter((c) => c.status === 'ringing').length;
       $('adminTabTables').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Total Tables', value: appState.tables.length, pct: 100, sub: 'Hotel Floor Plan' },
+          { label: '🔴 Live Occupied', value: occTbls, pct: Math.round((occTbls / Math.max(1, appState.tables.length)) * 100), sub: 'Locked Until Served' },
+          { label: '🟢 Free Tables', value: freeTbls, pct: Math.round((freeTbls / Math.max(1, appState.tables.length)) * 100), sub: 'Ready for Guests' },
+          { label: '🔔 Waiter Bells', value: ringingCalls, pct: ringingCalls ? 90 : 10, sub: 'Live Table Calls' }
+        ])}
         <div class="admin-row-card" style="margin-bottom:0.85rem;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">
           <strong>🛎️ Live Waiter Calls (${(appState.waiterCalls || []).filter((c) => c.status === 'ringing').length} ringing now)</strong>
           <a href="waiter.html" target="_blank" class="btn btn-primary btn-xs">🛎️ Open Waiter Bell App</a>
@@ -5047,7 +5187,15 @@
 
     // 4. GOOGLE MAPS PHOTOS CRUD TAB
     if (activeAdminTab === 'photos') {
+      const pFood = appState.mapPhotos.filter((p) => p.category === 'food').length;
+      const pVibe = appState.mapPhotos.filter((p) => p.category === 'vibe').length;
       $('adminTabPhotos').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Maps Gallery Photos', value: appState.mapPhotos.length, pct: 100, sub: 'Live Storefront' },
+          { label: '🍽️ Food & Drink', value: pFood, pct: appState.mapPhotos.length ? Math.round((pFood / appState.mapPhotos.length) * 100) : 80, sub: 'Dish Shots' },
+          { label: '🛋️ Dining Vibe', value: pVibe, pct: 65, sub: 'Interior & Hall' },
+          { label: 'Cloud Sync', value: 'Active', pct: 100, sub: 'Zero Broken Links' }
+        ])}
         <form id="admAddPhotoForm" class="admin-row-card" style="margin-bottom:1rem;background:var(--surface);">
           <strong style="width:100%;">📸 Add Google Maps Photo (Upload File or Paste Image URL)</strong>
           <div class="admin-controls-inline" style="width:100%;">
@@ -5121,7 +5269,14 @@
 
     // 5. REVIEWS & MAPS SYNC TAB
     if (activeAdminTab === 'reviews') {
+      const fiveStar = appState.reviews.filter((r) => Number(r.rating) === 5).length;
       $('adminTabReviews').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Google Maps Rating', value: `${appState.settings.rating || 4.9}★`, pct: 98, sub: 'Talala Top Rated' },
+          { label: 'Total Maps Reviews', value: `${appState.settings.reviewCount || 113}+`, pct: 95, sub: 'Verified Public' },
+          { label: 'Featured on Shop', value: appState.reviews.length, pct: 85, sub: 'Displayed Cards' },
+          { label: '5-Star Praise', value: fiveStar, pct: appState.reviews.length ? Math.round((fiveStar / appState.reviews.length) * 100) : 100, sub: 'Customer Love' }
+        ])}
         <div class="admin-row-card" style="margin-bottom:1rem;background:var(--surface);">
           <div>
             <strong>📍 Google Maps Auto-Sync</strong>
@@ -5171,7 +5326,23 @@
 
     // 6. CHAT MODERATION TAB
     if (activeAdminTab === 'chat') {
+      const ownerChats = appState.chatMessages.filter((m) => m.isOwner).length;
+      const activeGuests = new Set(appState.chatMessages.map((m) => m.senderName)).size;
       $('adminTabChat').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Lounge Messages', value: appState.chatMessages.length, pct: 100, sub: 'Live Table Chat' },
+          { label: '👑 Owner Replies', value: ownerChats, pct: 80, sub: 'Official Notices' },
+          { label: 'Active Guests', value: activeGuests, pct: 75, sub: 'Engaged Diners' },
+          { label: '🔔 Live Notices', value: (appState.notifications || []).length, pct: 90, sub: 'Sent to All Apps' }
+        ])}
+        <form id="admGlobalNoticeForm" class="admin-row-card" style="margin-bottom:0.85rem;background:var(--surface);gap:0.5rem;">
+          <strong style="width:100%;">🔔 Broadcast Notice to ALL Apps (Customer Shop + Waiter App + Delivery App)</strong>
+          <div class="admin-controls-inline" style="width:100%;">
+            <input type="text" id="admGlobalNoticeTitle" placeholder="Notice Title (e.g. Today 15% OFF / Urgent Kitchen Update) *" required style="flex:1;min-width:170px;" />
+            <input type="text" id="admGlobalNoticeBody" placeholder="Notice details..." style="flex:1.4;min-width:200px;" />
+            <button type="submit" class="btn btn-whatsapp btn-sm">📢 Send to All Apps</button>
+          </div>
+        </form>
         <form id="admOwnerChatForm" class="promo-row" style="margin-bottom:1rem;">
           <input type="text" id="admOwnerMsgInput" placeholder="Send official 👑 Owner announcement to Customer Lounge Chat..." required />
           <button type="submit" class="btn btn-primary btn-sm">Send as Owner</button>
@@ -5203,6 +5374,16 @@
         }, pinHeaders);
         $('admOwnerMsgInput').value = '';
         showToast('Owner message sent to lounge!');
+      });
+      $('admGlobalNoticeForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = $('admGlobalNoticeTitle').value.trim();
+        const msg = $('admGlobalNoticeBody').value.trim() || title;
+        if (!title) return;
+        await api('/api/admin/notify', 'POST', { title, body: msg, type: 'offer' }, pinHeaders);
+        showToast('📢 Notice sent live to Shop, Waiter & Delivery apps!');
+        $('admGlobalNoticeTitle').value = '';
+        $('admGlobalNoticeBody').value = '';
       });
       $('adminTabChat').querySelectorAll('.adm-del-chat-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -5252,6 +5433,12 @@
       ];
 
       $('adminTabApps').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Live PWA + APKs', value: '3 Apps', pct: 100, sub: 'Shop • Waiter • Rider' },
+          { label: 'Active Staff PIN', value: escapeHtml(staffPin), pct: 100, sub: 'Waiter & Rider Access' },
+          { label: 'AI Voice Alerts', value: appState.aiVoiceEnabled ? 'ON' : 'OFF', pct: appState.aiVoiceEnabled ? 100 : 25, sub: 'Real-Time Order Read' },
+          { label: 'Push Notices', value: (appState.notifications || []).length, pct: 90, sub: 'Broadcast Active' }
+        ])}
         <h3>📱 Owner App Distribution Hub (.APK + QR + WhatsApp Share)</h3>
         <div class="admin-row-card" style="flex-wrap:wrap;gap:0.75rem;align-items:flex-end;">
           <div style="flex:1;min-width:210px;">
@@ -5456,6 +5643,12 @@
 
       const staffSub = appState.staffSubDash || 'all';
       $('adminTabStaff').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Waiters Registered', value: waiters.length, pct: Math.min(100, waiters.length * 25 || 60), sub: 'Live Bell + KOT' },
+          { label: 'Delivery Riders', value: drivers.length, pct: Math.min(100, drivers.length * 25 || 60), sub: 'GPS Tracking' },
+          { label: 'Salary Payouts', value: payouts.length, pct: 80, sub: 'Verified Receipts' },
+          { label: 'Customers CRM', value: allCustomers.length, pct: 100, sub: 'AI Loyalty Tiers' }
+        ])}
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;">
           <h3 style="margin:0;">🏆 Staff, Delivery Riders &amp; Customer Dashboards</h3>
           <button type="button" class="btn btn-outline btn-xs" id="admRunCleanupBtn">🧹 Clean Junk &amp; Old Temp Files</button>
@@ -6280,6 +6473,12 @@
       const bt = appState.settings.brandTheme || COLOR_PRESETS['greenrush-3d'];
       const s = appState.adminFullSettings || appState.settings;
       $('adminTabColors').innerHTML = `
+        ${makeBentoKpiCards([
+          { label: 'Active Shop Theme', value: escapeHtml(bt.preset || 'custom').slice(0, 12), pct: 100, sub: 'Live Visitors Theme' },
+          { label: 'Payment Gateways', value: s.hasRazorpay || s.hasPhonePeGateway || s.merchantUpiId ? 'Ready' : 'Setup', pct: s.hasRazorpay || s.merchantUpiId ? 100 : 30, sub: 'RZP • PhonePe • UPI' },
+          { label: 'Gemini AI Brain', value: s.hasGeminiKey ? 'Live' : 'Auto', pct: s.hasGeminiKey ? 100 : 75, sub: '24×7 Smart Chat' },
+          { label: 'Cloud Gist Backup', value: s.hasCloudBackup ? 'Linked' : 'Local', pct: s.hasCloudBackup ? 100 : 40, sub: 'Restart-Proof DB' }
+        ])}
         <h3>🎨 Live Website Color Studio (Visible to All Visitors Instantly!)</h3>
         <div class="color-presets-grid">
           ${Object.entries(COLOR_PRESETS)

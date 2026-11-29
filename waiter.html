@@ -74,6 +74,7 @@
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
       <span id="waiterRankBadge" class="rank-pill hidden"></span>
       <button type="button" class="btn btn-gold" id="soundBtn">🔔 Bell ON</button>
+      <button type="button" class="btn btn-green" id="wVoiceBtn">🔊 AI Voice: ON</button>
       <a href="assets/app/Chatkaro-Waiter.apk" download="Chatkaro-Waiter.apk" class="btn btn-dark">🤖 .APK</a>
       <a href="/" class="btn btn-dark">🏠 Shop</a>
     </div>
@@ -130,6 +131,8 @@
         <button type="button" class="btn btn-dark" id="wTabSalaryBtn">💰 Salary &amp; SS</button>
         <button type="button" class="btn btn-dark" id="wTabProfileBtn">👤 Profile &amp; GPS</button>
       </div>
+
+      <div id="wNoticesBar" class="card" style="display:none;background:#172554;border-color:#3b82f6;margin-bottom:10px;padding:10px 12px;"></div>
 
       <div id="wPaneBells">
         <h3 style="margin:4px 0 10px;">📋 Active Table Requests (Water / Tissue / Bill / Help)</h3>
@@ -253,6 +256,30 @@
       let activeTab = 'bells';
       let audioCtx = null;
       let soundEnabled = true;
+      let aiVoiceEnabled = localStorage.getItem('chatkaro_waiter_voice') !== '0';
+      if ($('wVoiceBtn')) {
+        $('wVoiceBtn').textContent = aiVoiceEnabled ? '🔊 AI Voice: ON' : '🔇 AI Voice: OFF';
+        $('wVoiceBtn').addEventListener('click', () => {
+          aiVoiceEnabled = !aiVoiceEnabled;
+          localStorage.setItem('chatkaro_waiter_voice', aiVoiceEnabled ? '1' : '0');
+          $('wVoiceBtn').textContent = aiVoiceEnabled ? '🔊 AI Voice: ON' : '🔇 AI Voice: OFF';
+          if (aiVoiceEnabled) speakWaiterAi('Waiter AI Voice alerts chalu ho gaye hain!', true);
+          else window.speechSynthesis?.cancel?.();
+        });
+      }
+      function speakWaiterAi(text, force = false) {
+        if (!force && !aiVoiceEnabled) return;
+        if (!('speechSynthesis' in window) || !text) return;
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(String(text));
+          const vs = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+          const hv = vs.find((v) => /hi[-_]?IN/i.test(v.lang)) || vs.find((v) => /en[-_]?IN/i.test(v.lang));
+          if (hv) u.voice = hv;
+          u.lang = hv?.lang || 'hi-IN';
+          window.speechSynthesis.speak(u);
+        } catch {}
+      }
       let bellTimer = null;
       let gpsWatchId = null;
       let qrPendingDataUrl = '';
@@ -353,6 +380,16 @@
 
       function render() {
         if (!staffToken || !staffEmail) return;
+        const notes = Array.isArray(state.notifications) ? state.notifications.slice(0, 3) : [];
+        if ($('wNoticesBar')) {
+          if (notes.length) {
+            $('wNoticesBar').style.display = 'block';
+            $('wNoticesBar').innerHTML = `<strong style="color:#93c5fd;font-size:0.82rem;display:block;margin-bottom:4px;">📢 Live Owner &amp; Shop Notices (${notes.length})</strong>` +
+              notes.map((n) => `<div style="font-size:0.78rem;color:#e2e8f0;padding:3px 0;border-top:1px dashed rgba(147,197,253,0.25);">🔔 <strong>${esc(n.title)}</strong>${n.body ? ` — ${esc(n.body)}` : ''}</div>`).join('');
+          } else {
+            $('wNoticesBar').style.display = 'none';
+          }
+        }
         const calls = state.waiterCalls || [];
         $('callsList').innerHTML = calls.length ? calls.map((c) => `
           <div class="call-card ${esc(c.status)}">
@@ -710,7 +747,19 @@
         es.addEventListener('waiter-new-order', (ev) => {
           const d = JSON.parse(ev.data);
           playRestaurantBell();
-          notifyPhone('🛎️ New Table Order!', `#${d.order?.id} • ${d.order?.tableId ? 'Table ' + d.order.tableId : 'Dine-In'} • ${d.order?.customerName}`);
+          const o = d.order;
+          const itemsStr = (o?.items || []).map((i) => `${i.qty} ${i.name}`).join(', ');
+          speakWaiterAi(`Naya ${o?.tableId ? 'Table ' + o.tableId : 'Dine In'} order aaya hai! ${o?.customerName || 'Guest'} ji ne ${itemsStr} order kiya hai. Total ${o?.total || 0} rupaye.`);
+          notifyPhone('🛎️ New Table Order!', `#${o?.id} • ${itemsStr} • ₹${o?.total}`);
+          render();
+        });
+        es.addEventListener('notice', (ev) => {
+          const n = JSON.parse(ev.data);
+          if (!state.notifications) state.notifications = [];
+          state.notifications = [n, ...state.notifications.filter((x) => x.id !== n.id)].slice(0, 12);
+          playRestaurantBell();
+          speakWaiterAi(`Naya Notice! ${n.title || ''}. ${n.body || ''}`);
+          notifyPhone(`📢 ${n.title || 'Shop Notice'}`, n.body || '');
           render();
         });
         es.addEventListener('late-alert', (ev) => {
@@ -718,6 +767,7 @@
           $('lateAlertBanner').classList.remove('hidden');
           $('lateAlertText').textContent = `${a.title}: ${a.message}`;
           playRestaurantBell();
+          speakWaiterAi(`${a.title || 'Late order alert'}. ${a.message || ''}`);
           notifyPhone(a.title, a.message);
         });
         es.addEventListener('waiter-call', (ev) => {
@@ -726,6 +776,7 @@
           const idx = state.waiterCalls.findIndex((x) => x.id === c.id);
           if (idx >= 0) state.waiterCalls[idx] = c; else state.waiterCalls.unshift(c);
           playRestaurantBell();
+          speakWaiterAi(`${c.tableLabel} se ${c.customerName} ne ${c.requestType} ke liye bulaya hai!`);
           notifyPhone(`🔔 ${c.tableLabel}`, `${c.requestType} (${c.customerName})`);
           render();
         });

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chatkaro-shell-v27';
+const CACHE_NAME = 'chatkaro-shell-v28';
 const IMG_CACHE = 'chatkaro-media-v4';
 const SHELL_ASSETS = [
   './',

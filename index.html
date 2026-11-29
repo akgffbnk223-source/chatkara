@@ -1045,7 +1045,10 @@
         <div class="mob-adm-topbar" id="mobAdmTopbar">
           <button type="button" class="mob-adm-ico-btn" id="admMobSettingsBtn" title="Gateways &amp; Settings" aria-label="Settings">⚙️</button>
           <span class="mob-adm-title" id="admMobTitle">Home</span>
-          <button type="button" class="mob-adm-ico-btn" id="admMobCloseBtn" title="Close Admin" aria-label="Close">✕</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="mob-adm-ico-btn" id="admMobVoiceBtn" title="AI Voice Order Alerts" aria-label="Toggle AI Voice">🔊</button>
+            <button type="button" class="mob-adm-ico-btn" id="admMobCloseBtn" title="Close Admin" aria-label="Close">✕</button>
+          </div>
         </div>
         <!-- Mobile Quick All-Tabs Strip (Visible on Phone <= 780px) -->
         <div class="mob-adm-tabstrip" id="mobAdmTabStrip" aria-label="All Admin Sections">
@@ -1156,6 +1159,7 @@
               <input type="search" id="adminQuickSearch" placeholder="Search orders, dishes, parcels..." />
             </div>
             <div class="acru-topbar-right">
+              <button type="button" class="acru-add-widget-btn" id="admVoiceBtn" title="AI speaks aloud every new order">🔊 Voice: ON</button>
               <button type="button" class="acru-top-badge-btn purple" id="admTopAiBtn" title="AI Chats &amp; Perks">🤖</button>
               <button type="button" class="acru-top-badge-btn blue" id="admTopWaBtn" title="OpenWA Notifications &amp; Alerts">🔔</button>
               <button type="button" class="acru-icon-circle" id="admTopRefreshBtn" title="Refresh Analytics">↻</button>

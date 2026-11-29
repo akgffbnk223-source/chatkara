@@ -68,6 +68,7 @@
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
       <span id="riderRankBadge" class="rank-pill hidden"></span>
+      <button type="button" class="btn btn-green" id="dVoiceBtn">🔊 AI Voice: ON</button>
       <a href="assets/app/Chatkaro-Delivery.apk" download="Chatkaro-Delivery.apk" class="btn btn-gold">🤖 .APK</a>
       <a href="/" class="btn btn-dark">🏠 Shop</a>
     </div>
@@ -128,6 +129,7 @@
         <button type="button" class="btn btn-dark" id="tabProfileBtn">👤 Profile &amp; Bike</button>
       </div>
 
+      <div id="dNoticesBar" class="card" style="display:none;background:#172554;border-color:#3b82f6;margin-bottom:10px;padding:10px 12px;"></div>
       <div id="cashShiftSummary" class="hidden"></div>
       <div id="ordersList"></div>
       <div id="rankBoardPane" class="hidden"></div>
@@ -371,6 +373,16 @@
 
       function render() {
         if (!staffToken || !staffEmail) return;
+        const dNotes = Array.isArray(state.notifications) ? state.notifications.slice(0, 3) : [];
+        if ($('dNoticesBar')) {
+          if (dNotes.length) {
+            $('dNoticesBar').style.display = 'block';
+            $('dNoticesBar').innerHTML = `<strong style="color:#93c5fd;font-size:0.82rem;display:block;margin-bottom:4px;">📢 Live Owner &amp; Dispatch Notices (${dNotes.length})</strong>` +
+              dNotes.map((n) => `<div style="font-size:0.78rem;color:#e2e8f0;padding:3px 0;border-top:1px dashed rgba(147,197,253,0.25);">🔔 <strong>${esc(n.title)}</strong>${n.body ? ` — ${esc(n.body)}` : ''}</div>`).join('');
+          } else {
+            $('dNoticesBar').style.display = 'none';
+          }
+        }
         const isApproved = staffProfile?.approvalStatus === 'approved';
         const drivers = state.staffLeaderboard?.drivers || [];
         const myRec = drivers.find((d) => (d.email && d.email === staffEmail) || d.name.toLowerCase() === driverName.toLowerCase());
@@ -733,12 +745,47 @@
         fillProfileForm();
         await refreshMySalary();
         render();
+        let aiVoiceEnabled = localStorage.getItem('chatkaro_driver_voice') !== '0';
+        if ($('dVoiceBtn')) {
+          $('dVoiceBtn').textContent = aiVoiceEnabled ? '🔊 AI Voice: ON' : '🔇 AI Voice: OFF';
+          $('dVoiceBtn').addEventListener('click', () => {
+            aiVoiceEnabled = !aiVoiceEnabled;
+            localStorage.setItem('chatkaro_driver_voice', aiVoiceEnabled ? '1' : '0');
+            $('dVoiceBtn').textContent = aiVoiceEnabled ? '🔊 AI Voice: ON' : '🔇 AI Voice: OFF';
+            if (aiVoiceEnabled) speakDeliveryAi('Delivery Rider AI Voice alerts chalu ho gaye hain!', true);
+            else window.speechSynthesis?.cancel?.();
+          });
+        }
+        function speakDeliveryAi(text, force = false) {
+          if (!force && !aiVoiceEnabled) return;
+          if (!('speechSynthesis' in window) || !text) return;
+          try {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(String(text));
+            const vs = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+            const hv = vs.find((v) => /hi[-_]?IN/i.test(v.lang)) || vs.find((v) => /en[-_]?IN/i.test(v.lang));
+            if (hv) u.voice = hv;
+            u.lang = hv?.lang || 'hi-IN';
+            window.speechSynthesis.speak(u);
+          } catch {}
+        }
+
         const es = new EventSource('/api/events');
         es.addEventListener('state', (ev) => { state = JSON.parse(ev.data); render(); refreshMySalary(); });
+        es.addEventListener('notice', (ev) => {
+          const n = JSON.parse(ev.data);
+          if (!state.notifications) state.notifications = [];
+          state.notifications = [n, ...state.notifications.filter((x) => x.id !== n.id)].slice(0, 12);
+          playUberRing();
+          speakDeliveryAi(`Naya Notice aaya hai! ${n.title || ''}. ${n.body || ''}`);
+          notifyPhone(`📢 ${n.title || 'Owner Notice'}`, n.body || '');
+          render();
+        });
         es.addEventListener('staff-approval', (ev) => {
           const ap = JSON.parse(ev.data);
           if (ap.email === staffEmail) {
             refreshMySalary();
+            speakDeliveryAi(ap.approvalStatus === 'approved' ? 'Badhai ho! Owner ne aapka rider account approve kar diya hai.' : 'Rider status update hua hai.');
             notifyPhone('Rider Account Update', ap.approvalStatus === 'approved' ? '✅ Owner Approved! Live orders unlock ho gaye!' : 'Status updated');
           }
         });
@@ -747,11 +794,13 @@
           const o = JSON.parse(ev.data)?.order;
           if (!o || o.orderType === 'dine-in') return;
           incomingOrder = o;
+          const itemsStr = (o.items || []).map((i) => `${i.qty} ${i.name}`).join(', ');
           $('uberOrderMeta').textContent = `#${o.id} (${o.orderType.toUpperCase()}) • ₹${o.total} • ${o.customerName}`;
           $('uberOrderAddr').innerHTML = `📍 <strong>Location / Address:</strong> ${esc(o.detail || 'Talala')}${o.customerLocation?.lat ? `<br/>📡 <strong>GPS Pin:</strong> ${o.customerLocation.lat.toFixed(5)}, ${o.customerLocation.lng.toFixed(5)}` : ''}<br/>🍲 ${(o.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(', ')}`;
           $('uberIncomingModal').classList.remove('hidden');
           playUberRing();
-          notifyPhone(`🛵 New ${o.orderType.toUpperCase()} Order #${o.id}!`, `₹${o.total} • ${o.detail || o.customerName}`);
+          speakDeliveryAi(`Naya ${o.orderType} order aaya hai! ${o.customerName} ji ne ${itemsStr} order kiya hai. Address ${o.detail || 'Talala'}. Total ${o.total} rupaye.`);
+          notifyPhone(`🛵 New ${o.orderType.toUpperCase()} Order #${o.id}!`, `₹${o.total} • ${itemsStr}`);
         });
         es.addEventListener('late-alert', (ev) => {
           const a = JSON.parse(ev.data);

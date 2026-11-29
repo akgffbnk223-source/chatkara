@@ -1648,6 +1648,7 @@ function createOrderFromPayload(body, paymentOverride = {}) {
     }
   }
   recalculateTopAndBroadcast();
+  broadcast('new-order', { order });
   if (order.orderType === 'dine-in') {
     broadcast('waiter-new-order', { order });
   } else if (order.orderType === 'delivery' || order.orderType === 'parcel') {
@@ -1828,6 +1829,7 @@ function recordShopEvent(evt = {}) {
   };
   db.shopEvents.unshift(item);
   if (db.shopEvents.length > 350) db.shopEvents.length = 350;
+  broadcast('activity-event', item);
   if (!shopEventSaveTimer) {
     shopEventSaveTimer = setTimeout(() => {
       shopEventSaveTimer = null;
@@ -1853,6 +1855,7 @@ function recordAdminLogin(entry = {}) {
   db.adminLogins.unshift(rec);
   if (db.adminLogins.length > 150) db.adminLogins.length = 150;
   saveDb();
+  broadcast('admin-login', rec);
   return rec;
 }
 
