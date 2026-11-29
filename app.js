@@ -6751,85 +6751,27 @@
           { label: 'Gemini AI Brain', value: s.hasGeminiKey ? 'Live' : 'Auto', pct: s.hasGeminiKey ? 100 : 75, sub: '24×7 Smart Chat' },
           { label: 'Cloud Gist Backup', value: s.hasCloudBackup ? 'Linked' : 'Local', pct: s.hasCloudBackup ? 100 : 40, sub: 'Restart-Proof DB' }
         ])}
-        <h3>🎨 Live Website Color Wheel Studio ("Gola")</h3>
-        <div class="color-presets-grid">
-          ${Object.entries(COLOR_PRESETS)
-            .map(
-              ([key, p]) => `
-            <button type="button" class="preset-btn" data-preset="${key}">
-              <span class="preset-swatch" style="background:${p.primary};"></span>
-              <span class="preset-swatch" style="background:${p.accent || p.bg};"></span>
-              ${p.label}
-            </button>`
-            )
-            .join('')}
-        </div>
+        <h3>🎨 Live Website Color Wheel</h3>
         <form id="admColorForm">
-          <div class="color-wheel-studio">
-            <div class="color-wheel-roles">
-              <div class="small muted" style="font-weight:700;margin-bottom:4px;">1️⃣ Pick target part, then spin/tap Color Gola:</div>
-              <div class="wheel-role-list">
-                ${[
-                  ['colPrimary', '🎯 Primary Brand', bt.primary],
-                  ['colAccent', '✨ Accent Glow', bt.accent],
-                  ['colBg', '🖼️ Page Background', bt.bg],
-                  ['colSurface', '🃏 Card Surface', bt.surface],
-                  ['colText', '🔤 Text Color', bt.text]
-                ].map(([cid, lbl, val], rIdx) => `
-                  <div class="wheel-role-btn ${rIdx === 0 ? 'active' : ''}" data-target="${cid}">
-                    <span class="wheel-role-dot" style="background:${val};"></span>
-                    <div class="wheel-role-txt">
-                      <strong>${lbl}</strong>
-                      <small data-hex-for="${cid}">${escapeHtml(val)}</small>
-                    </div>
-                    <input type="color" id="${cid}" value="${val}" class="wheel-native-color" title="Custom picker" />
-                  </div>`).join('')}
-              </div>
-              <label class="color-fx-toggle">
-                <span>⚡ Visual FX &amp; Glow Effects</span>
-                <input type="checkbox" id="colFx" ${bt.fxEnabled !== false ? 'checked' : ''} />
-              </label>
+          <input type="hidden" id="colPrimary" value="${escapeHtml(bt.primary || '#0f5132')}" />
+          <input type="hidden" id="colAccent" value="${escapeHtml(bt.accent || '#c2410c')}" />
+          <input type="hidden" id="colBg" value="${escapeHtml(bt.bg || '#fffdf9')}" />
+          <input type="hidden" id="colSurface" value="${escapeHtml(bt.surface || '#ffffff')}" />
+          <input type="hidden" id="colText" value="${escapeHtml(bt.text || '#0f172a')}" />
+          <div class="color-wheel-solo-card">
+            <div class="color-wheel-dial solo-big" id="colorWheelDial">
+              <canvas id="colorWheelCanvas" width="280" height="280" aria-label="Interactive Rainbow Color Wheel"></canvas>
+              <span id="colorWheelPin" class="color-wheel-pin"></span>
             </div>
-
-            <div class="color-wheel-center">
-              <div class="color-wheel-dial" id="colorWheelDial">
-                <canvas id="colorWheelCanvas" width="212" height="212" aria-label="Interactive Rainbow Color Wheel"></canvas>
-                <span id="colorWheelPin" class="color-wheel-pin"></span>
-              </div>
-              <div class="color-wheel-slider-row">
-                <span>🌑</span>
-                <input type="range" id="colorWheelLight" min="12" max="96" value="50" aria-label="Color brightness" />
-                <span>☀️</span>
-                <span id="colorWheelHexTag" class="wheel-hex-pill">${escapeHtml(bt.primary)}</span>
-              </div>
-              <div class="wheel-orbs-row" title="Quick Color Orbs">
-                ${['#0f5132','#ea580c','#2563eb','#7c3aed','#db2777','#dc2626','#16a34a','#0d9488','#f59e0b','#0f172a','#fffdf9','#ffffff'].map((hex) => `
-                  <button type="button" class="wheel-orb-btn" data-orb="${hex}" style="background:${hex};" aria-label="Set color ${hex}"></button>`).join('')}
-              </div>
+            <div class="color-wheel-slider-row">
+              <span>🌑</span>
+              <input type="range" id="colorWheelLight" min="15" max="85" value="46" aria-label="Color brightness" />
+              <span>☀️</span>
+              <span id="colorWheelHexTag" class="wheel-hex-pill" style="background:${escapeHtml(bt.primary || '#0f5132')};">${escapeHtml(bt.primary || '#0f5132')}</span>
             </div>
-
-            <div class="color-wheel-preview-wrap">
-              <div class="small muted" style="font-weight:700;margin-bottom:6px;">3️⃣ Live Storefront Preview:</div>
-              <div id="colorWheelPreview" class="color-wheel-preview" style="background:${bt.bg};color:${bt.text};border-color:${bt.primary}33;">
-                <div class="cwp-head" style="background:${bt.primary};color:#ffffff;">
-                  <strong>🍽️ ${escapeHtml(s.restaurantName || 'Chatkaro Food Hub')}</strong>
-                  <span style="background:${bt.accent};color:#ffffff;">Pure Veg</span>
-                </div>
-                <div class="cwp-card" style="background:${bt.surface};color:${bt.text};">
-                  <div class="cwp-dish-row">
-                    <div>
-                      <strong>Special Masala Dosa</strong>
-                      <small style="opacity:0.75;display:block;">Crispy golden butter roast</small>
-                    </div>
-                    <strong style="color:${bt.primary};">₹120</strong>
-                  </div>
-                  <div class="cwp-btn-row">
-                    <span class="cwp-btn-add" style="border-color:${bt.primary};color:${bt.primary};">+ Add</span>
-                    <span class="cwp-btn-order" style="background:${bt.accent};color:#ffffff;">Order Now →</span>
-                  </div>
-                </div>
-              </div>
-              <button type="submit" class="btn btn-primary" style="width:100%;margin-top:10px;">Apply Colors to Live Website →</button>
+            <div class="color-wheel-solo-actions">
+              <label class="color-fx-inline"><input type="checkbox" id="colFx" ${bt.fxEnabled !== false ? 'checked' : ''} /> ⚡ Glow FX</label>
+              <button type="submit" id="applyWheelColorBtn" class="btn btn-primary">Apply Colors to Live Website →</button>
             </div>
           </div>
         </form>
@@ -7012,45 +6954,23 @@
         };
         return [f(0), f(8), f(4)];
       };
-      let activeWheelTarget = 'colPrimary';
       let lastWheelHue = 152;
       let lastWheelSat = 68;
-      const syncWheelPreview = () => {
-        const p = $('colPrimary')?.value || '#0f5132';
-        const a = $('colAccent')?.value || '#c2410c';
-        const bg = $('colBg')?.value || '#fffdf9';
-        const surf = $('colSurface')?.value || '#ffffff';
-        const txt = $('colText')?.value || '#0f172a';
-        ['colPrimary', 'colAccent', 'colBg', 'colSurface', 'colText'].forEach((cid) => {
-          const v = $(cid)?.value || '#000000';
-          const row = $('adminTabColors').querySelector(`.wheel-role-btn[data-target="${cid}"]`);
-          if (row) {
-            const dot = row.querySelector('.wheel-role-dot');
-            if (dot) dot.style.background = v;
-            const hx = row.querySelector(`[data-hex-for="${cid}"]`);
-            if (hx) hx.textContent = v;
-          }
-        });
+      const applyHarmonicColor = (hue, sat, lig) => {
+        const primaryHex = hslToHex(hue, sat, lig);
+        const accentHex = hslToHex((hue + 28) % 360, Math.min(95, sat + 10), Math.min(54, Math.max(34, lig)));
+        if ($('colPrimary')) $('colPrimary').value = primaryHex;
+        if ($('colAccent')) $('colAccent').value = accentHex;
+        if ($('colBg')) $('colBg').value = '#fffdf9';
+        if ($('colSurface')) $('colSurface').value = '#ffffff';
+        if ($('colText')) $('colText').value = '#0f172a';
         if ($('colorWheelHexTag')) {
-          $('colorWheelHexTag').textContent = $(activeWheelTarget)?.value || p;
-          $('colorWheelHexTag').style.background = $(activeWheelTarget)?.value || p;
+          $('colorWheelHexTag').textContent = primaryHex;
+          $('colorWheelHexTag').style.background = primaryHex;
         }
-        const prev = $('colorWheelPreview');
-        if (prev) {
-          prev.style.background = bg;
-          prev.style.color = txt;
-          const hd = prev.querySelector('.cwp-head');
-          if (hd) hd.style.background = p;
-          const badge = prev.querySelector('.cwp-head span');
-          if (badge) badge.style.background = a;
-          const card = prev.querySelector('.cwp-card');
-          if (card) { card.style.background = surf; card.style.color = txt; }
-          const pr = prev.querySelector('.cwp-dish-row > strong');
-          if (pr) pr.style.color = p;
-          const btnAdd = prev.querySelector('.cwp-btn-add');
-          if (btnAdd) { btnAdd.style.borderColor = p; btnAdd.style.color = p; }
-          const btnOrd = prev.querySelector('.cwp-btn-order');
-          if (btnOrd) btnOrd.style.background = a;
+        if ($('applyWheelColorBtn')) {
+          $('applyWheelColorBtn').style.background = primaryHex;
+          $('applyWheelColorBtn').style.borderColor = primaryHex;
         }
       };
       const drawColorWheelGola = () => {
@@ -7059,7 +6979,7 @@
         const ctx = canvas.getContext('2d');
         const w = canvas.width, h = canvas.height;
         const cx = w / 2, cy = h / 2, rad = w / 2 - 2;
-        const lig = Number($('colorWheelLight')?.value || 50);
+        const lig = Number($('colorWheelLight')?.value || 46);
         const img = ctx.createImageData(w, h);
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
@@ -7079,7 +6999,6 @@
         ctx.putImageData(img, 0, 0);
       };
       drawColorWheelGola();
-      syncWheelPreview();
 
       const applyWheelCoord = (clientX, clientY) => {
         const canvas = $('colorWheelCanvas');
@@ -7092,15 +7011,13 @@
         if (dist > rad) { dx = (dx / dist) * rad; dy = (dy / dist) * rad; dist = rad; }
         lastWheelHue = (Math.atan2(dy, dx) * (180 / Math.PI) + 360) % 360;
         lastWheelSat = Math.round((dist / rad) * 100);
-        const lig = Number($('colorWheelLight')?.value || 50);
-        const hex = hslToHex(lastWheelHue, lastWheelSat, lig);
-        if ($(activeWheelTarget)) $(activeWheelTarget).value = hex;
+        const lig = Number($('colorWheelLight')?.value || 46);
+        applyHarmonicColor(lastWheelHue, lastWheelSat, lig);
         if ($('colorWheelPin')) {
           $('colorWheelPin').style.left = `${cx + dx}px`;
           $('colorWheelPin').style.top = `${cy + dy}px`;
-          $('colorWheelPin').style.background = hex;
+          $('colorWheelPin').style.background = hslToHex(lastWheelHue, lastWheelSat, lig);
         }
-        syncWheelPreview();
       };
 
       const cwCanvas = $('colorWheelCanvas');
@@ -7118,45 +7035,7 @@
       }
       $('colorWheelLight')?.addEventListener('input', () => {
         drawColorWheelGola();
-        const hex = hslToHex(lastWheelHue, lastWheelSat, Number($('colorWheelLight').value || 50));
-        if ($(activeWheelTarget)) $(activeWheelTarget).value = hex;
-        syncWheelPreview();
-      });
-      $('adminTabColors').querySelectorAll('.wheel-role-btn').forEach((row) => {
-        row.addEventListener('click', () => {
-          activeWheelTarget = row.dataset.target || 'colPrimary';
-          $('adminTabColors').querySelectorAll('.wheel-role-btn').forEach((r) => r.classList.toggle('active', r === row));
-          syncWheelPreview();
-        });
-      });
-      ['colPrimary', 'colAccent', 'colBg', 'colSurface', 'colText'].forEach((cid) => {
-        $(cid)?.addEventListener('input', syncWheelPreview);
-      });
-      $('adminTabColors').querySelectorAll('.wheel-orb-btn').forEach((orb) => {
-        orb.addEventListener('click', () => {
-          const hex = orb.dataset.orb;
-          if (hex && $(activeWheelTarget)) {
-            $(activeWheelTarget).value = hex;
-            syncWheelPreview();
-          }
-        });
-      });
-
-      $('adminTabColors').querySelectorAll('.preset-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const p = COLOR_PRESETS[btn.dataset.preset];
-          if (!p) return;
-          if ($('colPrimary')) $('colPrimary').value = p.primary;
-          if ($('colAccent')) $('colAccent').value = p.accent || p.primary;
-          if ($('colBg')) $('colBg').value = p.bg;
-          if ($('colSurface')) $('colSurface').value = p.surface;
-          if ($('colText')) $('colText').value = p.text;
-          syncWheelPreview();
-          appState.userOverrideTheme = false;
-          localStorage.removeItem('chatkaro_user_theme_override');
-          await api('/api/admin/theme', 'POST', { brandTheme: { ...p, preset: btn.dataset.preset, fxEnabled: $('colFx').checked } }, pinHeaders);
-          showToast(`Applied "${p.label}" theme live for all users!`);
-        });
+        applyHarmonicColor(lastWheelHue, lastWheelSat, Number($('colorWheelLight').value || 46));
       });
 
       $('admColorForm').addEventListener('submit', async (e) => {
